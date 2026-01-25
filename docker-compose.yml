@@ -1,0 +1,48 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: crab-backend
+    ports:
+      - "8191:8191"
+    volumes:
+      # Монтируем backend код для hot-reload
+      - ./backend:/app
+      # Монтируем данные (jwt.json)
+      - ./data:/data
+      # Монтируем скрипты для статусов
+      - ./scripts:/scripts
+    env_file:
+      - .env
+    environment:
+      - PYTHONUNBUFFERED=1
+    networks:
+      - crab-network
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: crab-frontend
+    ports:
+      - "8991:8991"
+    volumes:
+      # Монтируем frontend код для hot-reload
+      - ./frontend:/app
+      # Исключаем node_modules из монтирования
+      - /app/node_modules
+    environment:
+      - VITE_API_URL=http://localhost:8191
+    depends_on:
+      - backend
+    networks:
+      - crab-network
+    restart: unless-stopped
+
+networks:
+  crab-network:
+    driver: bridge

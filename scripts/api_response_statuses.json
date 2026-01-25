@@ -1,0 +1,119 @@
+{
+  "api_version": "1.0",
+  "method": "status.list",
+  "data": {
+    "items_per_page": 100,
+    "total_pages": 1,
+    "page_number": 1,
+    "items": [
+      {
+        "status_id": 85,
+        "name": "Черновик",
+        "short_name": "Черновик",
+        "text_color": "#F59F0A",
+        "background_color": "#FEF6E7",
+        "is_default": false,
+        "weight": -10
+      },
+      {
+        "status_id": 1,
+        "name": "Новый",
+        "short_name": "Новый",
+        "text_color": "#1f2937",
+        "background_color": "#f3f4f6",
+        "is_default": true,
+        "weight": 0
+      },
+      {
+        "status_id": 8,
+        "name": "Подготовка",
+        "short_name": "Подготовка",
+        "text_color": "#1f2937",
+        "background_color": "#f3f4f6",
+        "is_default": false,
+        "weight": 10
+      },
+      {
+        "status_id": 11,
+        "name": "Запущен",
+        "short_name": "Запущен",
+        "text_color": "#991b1b",
+        "background_color": "#fef2f2",
+        "is_default": false,
+        "weight": 20
+      },
+      {
+        "status_id": 15,
+        "name": "Анализ",
+        "short_name": "Анализ",
+        "text_color": "#92400e",
+        "background_color": "#fff7ed",
+        "is_default": false,
+        "weight": 30
+      },
+      {
+        "status_id": 52,
+        "name": "Отправлен в QA",
+        "short_name": "Отправлен в QA",
+        "text_color": "#1f2937",
+        "background_color": "#f3f4f6",
+        "is_default": false,
+        "weight": 35
+      },
+      {
+        "status_id": 17,
+        "name": "Завершен. Результаты применены",
+        "short_name": "Завершен+",
+        "text_color": "#065f46",
+        "background_color": "#ecfdf5",
+        "is_default": false,
+        "weight": 40
+      },
+      {
+        "status_id": 16,
+        "name": "Завершен. Результаты не применяем",
+        "short_name": "Завершен-",
+        "text_color": "#1e40af",
+        "background_color": "#eff6ff",
+        "is_default": false,
+        "weight": 50
+      },
+      {
+        "status_id": 10,
+        "name": "Завершен. Тест был исследовательским",
+        "short_name": "Завершен~",
+        "text_color": "#3730a3",
+        "background_color": "#eef2ff",
+        "is_default": false,
+        "weight": 60
+      },
+      {
+        "status_id": 12,
+        "name": "Отменен",
+        "short_name": "Отменен",
+        "text_color": "#5b21b6",
+        "background_color": "#f5f3ff",
+        "is_default": false,
+        "weight": 70
+      },
+      {
+        "status_id": 14,
+        "name": "Заморожен",
+        "short_name": "Заморожен",
+        "text_color": "#075985",
+        "background_color": "#f0f9ff",
+        "is_default": false,
+        "weight": 80
+      },
+      {
+        "status_id": 9,
+        "name": "Ошибка",
+        "short_name": "Ошибка",
+        "text_color": "#1e40af",
+        "background_color": "#eff6ff",
+        "is_default": false,
+        "weight": 90
+      }
+    ]
+  }
+}
