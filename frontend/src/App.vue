@@ -216,8 +216,9 @@
 <script>
 import axios from 'axios'
 
-// Определяем базовый URL для API
-const API_BASE = import.meta.env.DEV ? 'http://localhost:8191' : ''
+// Используем Vite proxy для API запросов (настроен в vite.config.js)
+// Пустой путь означает относительные запросы, которые идут через прокси
+const API_BASE = ''
 
 export default {
   name: 'App',
