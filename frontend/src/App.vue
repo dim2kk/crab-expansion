@@ -77,31 +77,27 @@
             <thead>
               <tr>
                 <th @click="sortBy('abtest_key')" class="sortable">
-                  Ключ теста
+                  Тест
                   <span v-if="sortField === 'abtest_key'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
                 </th>
-                <th @click="sortBy('name')" class="sortable">
-                  Название
-                  <span v-if="sortField === 'name'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
-                </th>
                 <th>Статус</th>
-                <th>Проект</th>
                 <th>Платформы</th>
                 <th @click="sortBy('users_distribution_type')" class="sortable">
-                  Распределение
+                  Тип распределения
                   <span v-if="sortField === 'users_distribution_type'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
                 </th>
-                <th>Даты</th>
+                <th @click="sortBy('start_at')" class="sortable">
+                  Дата старта
+                  <span v-if="sortField === 'start_at'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
+                </th>
+                <th>Можно пересекать</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="test in filteredTests" :key="test.abtest_id" @click="selectTest(test)" class="test-row">
-                <td class="test-key">
+              <tr v-for="test in filteredTests" :key="test.abtest_id" @click="selectTest(test)" class="test-row" :class="{ 'row-running': test.status?.name === 'Запущен' }">
+                <td class="test-key-name">
                   <code>{{ test.abtest_key }}</code>
-                </td>
-                <td>
                   <div class="test-name">{{ test.name }}</div>
-                  <div class="test-desc" v-if="test.desc">{{ truncate(test.desc, 50) }}</div>
                 </td>
                 <td>
                   <span 
@@ -115,16 +111,13 @@
                   </span>
                 </td>
                 <td>
-                  <span class="project-badge">{{ test.project?.short_name || 'N/A' }}</span>
-                </td>
-                <td>
                   <div class="platforms">
                     <span 
                       v-for="platform in (test.platforms || [])" 
                       :key="platform.platform_id"
                       class="platform-badge"
                     >
-                      {{ platform.short_name }}
+                      {{ formatPlatform(platform.short_name) }}
                     </span>
                   </div>
                 </td>
@@ -132,12 +125,19 @@
                   <span class="distribution-type">{{ test.users_distribution_type || 'N/A' }}</span>
                 </td>
                 <td class="dates">
-                  <div v-if="test.start_at">📅 {{ formatDate(test.start_at) }}</div>
-                  <div v-if="test.end_at" class="end-date">→ {{ formatDate(test.end_at) }}</div>
+                  <div v-if="test.start_at">{{ formatDate(test.start_at, test.users_distribution_type) }}</div>
+                </td>
+                <td class="crossable-cell" @click.stop>
+                  <input 
+                    type="checkbox" 
+                    :checked="extraSettings[test.abtest_key]?.crossable"
+                    @change="updateExtra(test.abtest_key, 'crossable', $event.target.checked)"
+                    class="crossable-checkbox"
+                  />
                 </td>
               </tr>
               <tr v-if="filteredTests.length === 0">
-                <td colspan="7" class="no-data">
+                <td colspan="6" class="no-data">
                   Нет данных для отображения
                 </td>
               </tr>
@@ -154,13 +154,12 @@
             </div>
             <div class="modal-body">
               <div class="detail-grid">
-                <div class="detail-item">
-                  <label>Ключ:</label>
-                  <code>{{ selectedTest.abtest_key }}</code>
-                </div>
-                <div class="detail-item">
-                  <label>ID:</label>
-                  <span>{{ selectedTest.abtest_id }}</span>
+                <div class="detail-item full-width">
+                  <a 
+                    :href="'https://crab.playrix.com/details/gs/' + selectedTest.abtest_key" 
+                    target="_blank" 
+                    class="test-key-link"
+                  >{{ selectedTest.abtest_key }}</a>
                 </div>
                 <div class="detail-item">
                   <label>Статус:</label>
@@ -175,30 +174,44 @@
                   </span>
                 </div>
                 <div class="detail-item">
-                  <label>Проект:</label>
-                  <span>{{ selectedTest.project?.name }}</span>
+                  <label>Тип распределения:</label>
+                  <span>{{ selectedTest.users_distribution_type || 'N/A' }}</span>
                 </div>
-                <div class="detail-item full-width">
+                <div class="detail-item full-width" v-if="selectedTest.desc">
                   <label>Описание:</label>
-                  <p>{{ selectedTest.desc || 'Нет описания' }}</p>
+                  <p>{{ selectedTest.desc }}</p>
                 </div>
                 <div class="detail-item">
                   <label>Дата начала:</label>
-                  <span>{{ formatDate(selectedTest.start_at) }}</span>
+                  <span>{{ formatDate(selectedTest.start_at, selectedTest.users_distribution_type) }}</span>
                 </div>
                 <div class="detail-item">
                   <label>Дата окончания:</label>
-                  <span>{{ formatDate(selectedTest.end_at) }}</span>
+                  <span>{{ formatDate(selectedTest.end_at, selectedTest.users_distribution_type) }}</span>
                 </div>
                 <div class="detail-item full-width" v-if="selectedTest.players_groups?.length">
                   <label>Группы игроков:</label>
-                  <div class="groups-list">
-                    <div v-for="group in selectedTest.players_groups" :key="group.players_group_id" class="group-item">
-                      <strong>{{ group.name }}</strong>
-                      <span v-if="group.is_referent" class="referent-badge">Референт</span>
-                      <p>{{ group.desc }}</p>
+                  <div class="groups-compact">
+                    <div v-for="group in selectedTest.players_groups" :key="group.players_group_id" class="group-line">
+                      <strong>{{ group.name }}</strong><span v-if="group.is_referent" class="ref-tag"> (реф)</span><span v-if="group.desc" class="group-desc"> — {{ group.desc }}</span>
                     </div>
                   </div>
+                </div>
+                <div class="detail-item full-width conflicts-block">
+                  <label>Не пересекать с тестами:</label>
+                  <div v-if="conflictingTests.length" class="conflicts-list">
+                    <div v-for="item in conflictingTests" :key="item.key" class="conflict-row">
+                      <span v-if="item.status === 'missing_in_config'" class="conflict-indicator missing" title="Рассчитано по датам, но не указано в конфиге теста">&#x26A0;</span>
+                      <span v-else-if="item.status === 'extra_in_config'" class="conflict-indicator extra" title="Указано в конфиге, но по датам пересечения нет">&#x2753;</span>
+                      <span v-else class="conflict-indicator ok">&#x2714;</span>
+                      <a 
+                        :href="'https://crab.playrix.com/details/gs/' + item.key" 
+                        target="_blank" 
+                        class="conflict-key"
+                      >{{ item.key }}</a>
+                    </div>
+                  </div>
+                  <span v-else class="no-conflicts">Нет пересечений</span>
                 </div>
               </div>
             </div>
@@ -220,11 +233,30 @@ import axios from 'axios'
 // Пустой путь означает относительные запросы, которые идут через прокси
 const API_BASE = ''
 
+// Группы статусов для умной сортировки
+// Группа 0 — подготовительные статусы (отображаются первыми)
+// Группа 1 — активные статусы (отображаются после подготовительных)
+// Группа 2 — все остальные
+const STATUS_GROUP = {
+  'Новый': 0,
+  'Подготовка': 0,
+  'Черновик': 0,
+  'Отправлен в QA': 0,
+  'Анализ': 1,
+  'Запущен': 1,
+}
+
+function getStatusGroup(test) {
+  const name = test.status?.name || ''
+  return STATUS_GROUP[name] ?? 2
+}
+
 export default {
   name: 'App',
   data() {
     return {
       tests: [],
+      allTests: [],
       statuses: {},
       loading: false,
       refreshingToken: false,
@@ -232,9 +264,10 @@ export default {
       searchQuery: '',
       selectedStatus: '',
       filterActive: true,
-      sortField: 'abtest_key',
+      sortField: 'smart',
       sortDirection: 'asc',
       selectedTest: null,
+      extraSettings: {},
     }
   },
   computed: {
@@ -278,18 +311,87 @@ export default {
       }
       
       // Сортировка
-      result.sort((a, b) => {
-        let aVal = a[this.sortField] || ''
-        let bVal = b[this.sortField] || ''
-        
-        if (typeof aVal === 'string') aVal = aVal.toLowerCase()
-        if (typeof bVal === 'string') bVal = bVal.toLowerCase()
-        
-        if (aVal < bVal) return this.sortDirection === 'asc' ? -1 : 1
-        if (aVal > bVal) return this.sortDirection === 'asc' ? 1 : -1
-        return 0
-      })
+      if (this.sortField === 'smart') {
+        // Умная сортировка: по группе статуса, затем по дате старта внутри группы
+        result.sort((a, b) => {
+          const groupA = getStatusGroup(a)
+          const groupB = getStatusGroup(b)
+          if (groupA !== groupB) return groupA - groupB
+
+          // Внутри одной группы — по дате старта (новые сверху)
+          const dateA = a.start_at ? new Date(a.start_at).getTime() : 0
+          const dateB = b.start_at ? new Date(b.start_at).getTime() : 0
+          return dateB - dateA
+        })
+      } else {
+        result.sort((a, b) => {
+          let aVal = a[this.sortField] || ''
+          let bVal = b[this.sortField] || ''
+          
+          if (typeof aVal === 'string') aVal = aVal.toLowerCase()
+          if (typeof bVal === 'string') bVal = bVal.toLowerCase()
+          
+          if (aVal < bVal) return this.sortDirection === 'asc' ? -1 : 1
+          if (aVal > bVal) return this.sortDirection === 'asc' ? 1 : -1
+          return 0
+        })
+      }
       
+      return result
+    },
+    conflictingTests() {
+      if (!this.selectedTest) return []
+      const sel = this.selectedTest
+
+      // Берём период набора (recruit) целевого теста
+      const recruitStart = sel.recruit?.start_at ? new Date(sel.recruit.start_at).getTime() : null
+      const recruitEnd = sel.recruit?.end_at ? new Date(sel.recruit.end_at).getTime() : null
+
+      // Расчётный список: тесты, с которыми нельзя пересекать по датам
+      const calculatedKeys = new Set()
+      if (recruitStart) {
+        this.allTests.forEach(test => {
+          if (test.abtest_key === sel.abtest_key) return
+          if (this.extraSettings[test.abtest_key]?.crossable) return
+
+          const tStart = test.start_at ? new Date(test.start_at).getTime() : null
+          const tEnd = test.end_at ? new Date(test.end_at).getTime() : null
+          if (!tStart) return
+
+          const aEnd = recruitEnd || Infinity
+          const bEnd = tEnd || Infinity
+          if (recruitStart < bEnd && tStart < aEnd) {
+            calculatedKeys.add(test.abtest_key)
+          }
+        })
+      }
+
+      // Фактический blacklist из dynamic_config.abtest_bl
+      const configBl = sel.dynamic_config?.abtest_bl || []
+      const configKeys = new Set(configBl.map(item => item.abtest_key))
+
+      // Объединяем оба списка
+      const allKeys = new Set([...calculatedKeys, ...configKeys])
+      const result = []
+
+      allKeys.forEach(key => {
+        const inCalc = calculatedKeys.has(key)
+        const inConfig = configKeys.has(key)
+        let status = 'ok'              // есть и там, и там
+        if (inCalc && !inConfig) {
+          status = 'missing_in_config' // рассчитали, но не указан в конфиге
+        } else if (!inCalc && inConfig) {
+          status = 'extra_in_config'   // указан в конфиге, но по расчёту не нужен
+        }
+        result.push({ key, status })
+      })
+
+      // Сортировка: сначала проблемные, потом ОК
+      result.sort((a, b) => {
+        const order = { missing_in_config: 0, extra_in_config: 1, ok: 2 }
+        return (order[a.status] ?? 9) - (order[b.status] ?? 9)
+      })
+
       return result
     }
   },
@@ -310,6 +412,35 @@ export default {
         this.loading = false
       }
     },
+    async fetchAllTests() {
+      try {
+        const response = await axios.get(`${API_BASE}/api/abtests`, {
+          params: { filter_active: false }
+        })
+        this.allTests = response.data.items || []
+      } catch (err) {
+        console.error('Fetch all tests error:', err)
+      }
+    },
+    async fetchExtraSettings() {
+      try {
+        const response = await axios.get(`${API_BASE}/api/tests/extra`)
+        this.extraSettings = response.data || {}
+      } catch (err) {
+        console.error('Fetch extra settings error:', err)
+      }
+    },
+    async updateExtra(key, param, value) {
+      try {
+        const response = await axios.post(`${API_BASE}/api/tests/extra`, {
+          key: key,
+          settings: { [param]: value },
+        })
+        this.extraSettings = response.data || {}
+      } catch (err) {
+        console.error('Update extra settings error:', err)
+      }
+    },
     async refreshToken() {
       this.refreshingToken = true
       this.error = null
@@ -324,7 +455,13 @@ export default {
     },
     sortBy(field) {
       if (this.sortField === field) {
-        this.sortDirection = this.sortDirection === 'asc' ? 'desc' : 'asc'
+        if (this.sortDirection === 'asc') {
+          this.sortDirection = 'desc'
+        } else {
+          // Третий клик — возврат к умной сортировке
+          this.sortField = 'smart'
+          this.sortDirection = 'asc'
+        }
       } else {
         this.sortField = field
         this.sortDirection = 'asc'
@@ -333,14 +470,23 @@ export default {
     selectTest(test) {
       this.selectedTest = test
     },
-    formatDate(dateStr) {
+    formatDate(dateStr, distributionType) {
       if (!dateStr) return 'N/A'
       const date = new Date(dateStr)
-      return date.toLocaleDateString('ru-RU', { 
-        year: 'numeric', 
-        month: 'short', 
-        day: 'numeric' 
-      })
+      const day = String(date.getDate()).padStart(2, '0')
+      const month = String(date.getMonth() + 1).padStart(2, '0')
+      const year = date.getFullYear()
+      let result = `${day}.${month}.${year}`
+      if (distributionType === 'SERVER_DYNAMIC') {
+        const hours = String(date.getHours()).padStart(2, '0')
+        const minutes = String(date.getMinutes()).padStart(2, '0')
+        result += ` ${hours}:${minutes}`
+      }
+      return result
+    },
+    formatPlatform(name) {
+      if (!name) return ''
+      return name.toUpperCase() === 'DROID' ? 'ANDROID' : name
     },
     truncate(str, length) {
       if (!str) return ''
@@ -349,6 +495,8 @@ export default {
   },
   mounted() {
     this.fetchTests()
+    this.fetchAllTests()
+    this.fetchExtraSettings()
   }
 }
 </script>
@@ -634,7 +782,15 @@ body {
   background: #f8fafc;
 }
 
-.test-key code {
+.test-row.row-running {
+  background: #f0fdf4;
+}
+
+.test-row.row-running:hover {
+  background: #e2f9e8;
+}
+
+.test-key-name code {
   background: #ede9fe;
   padding: 0.25rem 0.5rem;
   border-radius: 4px;
@@ -642,15 +798,11 @@ body {
   color: #5b21b6;
 }
 
-.test-name {
+.test-key-name .test-name {
   font-weight: 500;
   color: #1e293b;
-}
-
-.test-desc {
-  font-size: 0.8rem;
-  color: #94a3b8;
-  margin-top: 0.25rem;
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
 }
 
 .status-badge {
@@ -659,16 +811,6 @@ body {
   border-radius: 9999px;
   font-size: 0.75rem;
   font-weight: 500;
-}
-
-.project-badge {
-  background: #dbeafe;
-  color: #1d4ed8;
-  padding: 0.25rem 0.5rem;
-  border-radius: 4px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
 }
 
 .platforms {
@@ -696,8 +838,15 @@ body {
   color: #64748b;
 }
 
-.end-date {
-  color: #94a3b8;
+.crossable-cell {
+  text-align: center;
+}
+
+.crossable-checkbox {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  accent-color: #667eea;
 }
 
 .no-data {
@@ -785,44 +934,100 @@ body {
   color: #64748b;
 }
 
-.detail-item code {
+.test-key-link {
+  display: inline-block;
   background: #ede9fe;
-  padding: 0.5rem;
-  border-radius: 4px;
+  padding: 0.4rem 0.75rem;
+  border-radius: 6px;
   font-size: 0.875rem;
+  font-family: monospace;
   color: #5b21b6;
+  text-decoration: none;
+  transition: all 0.2s ease;
 }
 
-.groups-list {
+.test-key-link:hover {
+  background: #ddd6fe;
+  color: #4c1d95;
+  text-decoration: underline;
+}
+
+.groups-compact {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.35rem;
 }
 
-.group-item {
-  background: #f8fafc;
-  padding: 1rem;
-  border-radius: 8px;
-  border: 1px solid #e2e8f0;
-}
-
-.group-item strong {
-  color: #1e293b;
-}
-
-.group-item p {
-  margin-top: 0.5rem;
+.group-line {
   font-size: 0.875rem;
+  color: #1e293b;
+  line-height: 1.5;
+}
+
+.group-line strong {
+  font-weight: 600;
+}
+
+.ref-tag {
+  color: #047857;
+  font-size: 0.8rem;
+}
+
+.group-desc {
   color: #64748b;
 }
 
-.referent-badge {
-  background: #d1fae5;
-  color: #047857;
-  padding: 0.125rem 0.5rem;
-  border-radius: 4px;
-  font-size: 0.7rem;
-  margin-left: 0.5rem;
+.conflicts-block {
+  border-top: 1px solid #f1f5f9;
+  padding-top: 1rem;
+}
+
+.conflicts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.conflict-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.conflict-indicator {
+  font-size: 0.85rem;
+  flex-shrink: 0;
+  width: 1.2em;
+  text-align: center;
+}
+
+.conflict-indicator.ok {
+  color: #059669;
+}
+
+.conflict-indicator.missing {
+  color: #dc2626;
+}
+
+.conflict-indicator.extra {
+  color: #d97706;
+}
+
+.conflict-key {
+  font-family: monospace;
+  font-size: 0.8rem;
+  color: #5b21b6;
+  text-decoration: none;
+}
+
+.conflict-key:hover {
+  text-decoration: underline;
+  color: #4c1d95;
+}
+
+.no-conflicts {
+  color: #059669;
+  font-size: 0.875rem;
 }
 
 /* Footer */

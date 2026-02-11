@@ -44,6 +44,7 @@ app.add_middleware(
 JWT_FILE = DATA_DIR / "jwt.json"
 API_BASE_URL = "https://crab.local.playrix.com/api/v1"
 STATUSES_FILE = SCRIPTS_DIR / "api_response_statuses.json"
+EXTRA_SETTINGS_FILE = DATA_DIR / "tests_extra_settings.json"
 
 # Разрешённые статусы для фильтрации
 ALLOWED_STATUS_IDS = {85, 1, 8, 11, 15, 52}
@@ -228,6 +229,47 @@ async def get_abtest_detail(abtest_id: int):
         
     except requests.RequestException as e:
         raise HTTPException(status_code=502, detail=f"Ошибка соединения: {str(e)}")
+
+
+def load_extra_settings() -> dict:
+    """Загружает дополнительные настройки тестов"""
+    try:
+        with open(EXTRA_SETTINGS_FILE) as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def save_extra_settings(settings: dict):
+    """Сохраняет дополнительные настройки тестов"""
+    with open(EXTRA_SETTINGS_FILE, "w") as f:
+        json.dump(settings, f, indent=2, ensure_ascii=False)
+
+
+class ExtraSettingsUpdate(BaseModel):
+    """Модель обновления настроек теста"""
+    key: str
+    settings: dict
+
+
+@app.get("/api/tests/extra")
+async def get_extra_settings():
+    """Получить дополнительные настройки всех тестов"""
+    return load_extra_settings()
+
+
+@app.post("/api/tests/extra")
+async def update_extra_settings(update: ExtraSettingsUpdate):
+    """Обновить дополнительные настройки для теста"""
+    all_settings = load_extra_settings()
+    if update.key not in all_settings:
+        all_settings[update.key] = {}
+    all_settings[update.key].update(update.settings)
+    # Удаляем ключ теста, если все настройки сброшены (все значения falsy)
+    if not any(all_settings[update.key].values()):
+        del all_settings[update.key]
+    save_extra_settings(all_settings)
+    return all_settings
 
 
 if __name__ == "__main__":
