@@ -43,6 +43,24 @@ services:
       - crab-network
     restart: unless-stopped
 
+  bot:
+    build:
+      context: ./bot
+      dockerfile: Dockerfile
+    container_name: crab-expansion-bot
+    volumes:
+      - ./bot:/app
+      - ./data:/data
+    env_file:
+      - .env
+    environment:
+      - BOT_TOKEN=8513628962:AAGHxUEJaMT5PI9XtncIGrnYQY0YlvsBA6o
+      - ADMIN_ID=48839336
+      - PYTHONUNBUFFERED=1
+    networks:
+      - crab-network
+    restart: unless-stopped
+
 networks:
   crab-network:
     driver: bridge
