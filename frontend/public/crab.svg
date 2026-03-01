@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Body -->
+  <ellipse cx="32" cy="38" rx="14" ry="10" fill="#e53e3e"/>
+  <ellipse cx="32" cy="38" rx="11" ry="7" fill="#fc8181"/>
+  <!-- Eyes -->
+  <circle cx="26" cy="28" r="4" fill="#e53e3e"/>
+  <circle cx="38" cy="28" r="4" fill="#e53e3e"/>
+  <circle cx="26" cy="27" r="2" fill="#fff"/>
+  <circle cx="38" cy="27" r="2" fill="#fff"/>
+  <circle cx="26.5" cy="26.5" r="1" fill="#1a202c"/>
+  <circle cx="38.5" cy="26.5" r="1" fill="#1a202c"/>
+  <!-- Eye stalks -->
+  <rect x="25" y="24" width="2" height="5" rx="1" fill="#e53e3e"/>
+  <rect x="37" y="24" width="2" height="5" rx="1" fill="#e53e3e"/>
+  <!-- Left claw -->
+  <path d="M18 34 Q10 30 8 24 Q6 20 10 20 Q14 20 14 26" fill="none" stroke="#e53e3e" stroke-width="3" stroke-linecap="round"/>
+  <path d="M8 24 Q4 22 6 18" fill="none" stroke="#e53e3e" stroke-width="3" stroke-linecap="round"/>
+  <!-- Right claw -->
+  <path d="M46 34 Q54 30 56 24 Q58 20 54 20 Q50 20 50 26" fill="none" stroke="#e53e3e" stroke-width="3" stroke-linecap="round"/>
+  <path d="M56 24 Q60 22 58 18" fill="none" stroke="#e53e3e" stroke-width="3" stroke-linecap="round"/>
+  <!-- Legs left -->
+  <path d="M20 40 Q14 44 10 46" fill="none" stroke="#e53e3e" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M19 43 Q14 48 10 51" fill="none" stroke="#e53e3e" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M20 46 Q16 52 12 55" fill="none" stroke="#e53e3e" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- Legs right -->
+  <path d="M44 40 Q50 44 54 46" fill="none" stroke="#e53e3e" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M45 43 Q50 48 54 51" fill="none" stroke="#e53e3e" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M44 46 Q48 52 52 55" fill="none" stroke="#e53e3e" stroke-width="2.5" stroke-linecap="round"/>
+  <!-- Mouth -->
+  <path d="M28 41 Q32 44 36 41" fill="none" stroke="#c53030" stroke-width="1.5" stroke-linecap="round"/>
+</svg>

@@ -90,11 +90,15 @@
                   Дата старта
                   <span v-if="sortField === 'start_at'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
                 </th>
+                <th @click="sortBy('end_at')" class="sortable">
+                  Дата завершения
+                  <span v-if="sortField === 'end_at'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
+                </th>
                 <th>Можно пересекать</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="test in filteredTests" :key="test.abtest_id" @click="selectTest(test)" class="test-row" :class="{ 'row-running': test.status?.name === 'Запущен' }">
+              <tr v-for="test in filteredTests" :key="test.abtest_id" @click="selectTest(test)" class="test-row" :class="{ 'row-expired': isExpired(test), 'row-recruiting': !isExpired(test) && test.status?.name === 'Запущен' && isRecruiting(test), 'row-running': !isExpired(test) && test.status?.name === 'Запущен' && !isRecruiting(test) }">
                 <td class="test-key-name">
                   <code>{{ test.abtest_key }}</code>
                   <div class="test-name">{{ test.name }}</div>
@@ -115,10 +119,10 @@
                     <span 
                       v-for="platform in (test.platforms || [])" 
                       :key="platform.platform_id"
-                      class="platform-badge"
-                    >
-                      {{ formatPlatform(platform.short_name) }}
-                    </span>
+                      class="platform-icon"
+                      :title="formatPlatform(platform.short_name)"
+                      v-html="platformIcon(platform.short_name)"
+                    ></span>
                   </div>
                 </td>
                 <td>
@@ -126,6 +130,12 @@
                 </td>
                 <td class="dates">
                   <div v-if="test.start_at">{{ formatDate(test.start_at, test.users_distribution_type) }}</div>
+                  <div v-if="isRecruiting(test)" class="recruit-hint">набор до {{ formatDate(test.recruit.end_at, test.users_distribution_type) }}<br>еще {{ recruitRemaining(test) }}</div>
+                </td>
+                <td class="dates">
+                  <div v-if="test.end_at">{{ formatDate(test.end_at, test.users_distribution_type) }}</div>
+                  <div v-if="isExpired(test)" class="expired-hint">уже завершено!</div>
+                  <div v-else-if="test.end_at && testRemaining(test)" class="recruit-hint">осталось {{ testRemaining(test) }}</div>
                 </td>
                 <td class="crossable-cell" @click.stop>
                   <input 
@@ -137,7 +147,7 @@
                 </td>
               </tr>
               <tr v-if="filteredTests.length === 0">
-                <td colspan="6" class="no-data">
+                <td colspan="7" class="no-data">
                   Нет данных для отображения
                 </td>
               </tr>
@@ -474,13 +484,14 @@ export default {
     formatDate(dateStr, distributionType) {
       if (!dateStr) return 'N/A'
       const date = new Date(dateStr)
-      const day = String(date.getDate()).padStart(2, '0')
-      const month = String(date.getMonth() + 1).padStart(2, '0')
-      const year = date.getFullYear()
+      const msk = new Date(date.toLocaleString('en-US', { timeZone: 'Europe/Moscow' }))
+      const day = String(msk.getDate()).padStart(2, '0')
+      const month = String(msk.getMonth() + 1).padStart(2, '0')
+      const year = msk.getFullYear()
       let result = `${day}.${month}.${year}`
       if (distributionType === 'SERVER_DYNAMIC') {
-        const hours = String(date.getHours()).padStart(2, '0')
-        const minutes = String(date.getMinutes()).padStart(2, '0')
+        const hours = String(msk.getHours()).padStart(2, '0')
+        const minutes = String(msk.getMinutes()).padStart(2, '0')
         result += ` ${hours}:${minutes}`
       }
       return result
@@ -488,6 +499,16 @@ export default {
     formatPlatform(name) {
       if (!name) return ''
       return name.toUpperCase() === 'DROID' ? 'ANDROID' : name
+    },
+    platformIcon(name) {
+      const n = (name || '').toUpperCase()
+      if (n === 'IOS') {
+        return '<svg width="18" height="18" viewBox="0 0 24 24" fill="#3b82f6"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/></svg>'
+      }
+      if (n === 'DROID' || n === 'ANDROID') {
+        return '<svg width="18" height="18" viewBox="0 0 24 24" fill="#22c55e"><path d="M6 18c0 .55.45 1 1 1h1v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h2v3.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5V19h1c.55 0 1-.45 1-1V8H6v10zM3.5 8C2.67 8 2 8.67 2 9.5v7c0 .83.67 1.5 1.5 1.5S5 17.33 5 16.5v-7C5 8.67 4.33 8 3.5 8zm17 0c-.83 0-1.5.67-1.5 1.5v7c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-7c0-.83-.67-1.5-1.5-1.5zm-4.97-5.84l1.3-1.3c.2-.2.2-.51 0-.71-.2-.2-.51-.2-.71 0l-1.48 1.48A5.84 5.84 0 0012 1c-.96 0-1.86.23-2.66.63L7.85.15c-.2-.2-.51-.2-.71 0-.2.2-.2.51 0 .71l1.31 1.31A5.983 5.983 0 006 7h12c0-2.12-1.1-3.98-2.77-5.04zm-3.53.34a1 1 0 110-2 1 1 0 010 2zm5 0a1 1 0 110-2 1 1 0 010 2z"/></svg>'
+      }
+      return name || ''
     },
     copyToClipboard(text) {
       if (navigator.clipboard && window.isSecureContext) {
@@ -502,6 +523,43 @@ export default {
         document.execCommand('copy')
         document.body.removeChild(textarea)
       }
+    },
+    isExpired(test) {
+      const endAt = test.end_at
+      if (!endAt) return false
+      return Date.now() >= new Date(endAt).getTime()
+    },
+    isRecruiting(test) {
+      const startAt = test.recruit?.start_at
+      const endAt = test.recruit?.end_at
+      if (!startAt) return false
+      const now = Date.now()
+      const start = new Date(startAt).getTime()
+      if (now < start) return false
+      if (!endAt) return true
+      return now < new Date(endAt).getTime()
+    },
+    recruitRemaining(test) {
+      const endAt = test.recruit?.end_at
+      if (!endAt) return ''
+      const diff = new Date(endAt).getTime() - Date.now()
+      if (diff <= 0) return ''
+      const totalHours = Math.floor(diff / (1000 * 60 * 60))
+      const days = Math.floor(totalHours / 24)
+      const hours = totalHours % 24
+      if (days > 0) return `${days} дн ${hours} ч`
+      return `${hours} ч`
+    },
+    testRemaining(test) {
+      const endAt = test.end_at
+      if (!endAt) return ''
+      const diff = new Date(endAt).getTime() - Date.now()
+      if (diff <= 0) return ''
+      const totalHours = Math.floor(diff / (1000 * 60 * 60))
+      const days = Math.floor(totalHours / 24)
+      const hours = totalHours % 24
+      if (days > 0) return `${days} дн ${hours} ч`
+      return `${hours} ч`
     },
     truncate(str, length) {
       if (!str) return ''
@@ -805,6 +863,22 @@ body {
   background: #e2f9e8;
 }
 
+.test-row.row-recruiting {
+  background: #fefce8;
+}
+
+.test-row.row-recruiting:hover {
+  background: #fef9c3;
+}
+
+.test-row.row-expired {
+  background: #fff1f2;
+}
+
+.test-row.row-expired:hover {
+  background: #ffe4e6;
+}
+
 .test-key-name code {
   background: #ede9fe;
   padding: 0.25rem 0.5rem;
@@ -830,17 +904,18 @@ body {
 
 .platforms {
   display: flex;
-  gap: 0.25rem;
+  gap: 0.35rem;
+  align-items: center;
 }
 
-.platform-badge {
-  background: #d1fae5;
-  color: #047857;
-  padding: 0.125rem 0.5rem;
-  border-radius: 4px;
-  font-size: 0.7rem;
-  font-weight: 500;
-  text-transform: uppercase;
+.platform-icon {
+  display: flex;
+  align-items: center;
+  opacity: 0.7;
+}
+
+.platform-icon:hover {
+  opacity: 1;
 }
 
 .distribution-type {
@@ -851,6 +926,19 @@ body {
 .dates {
   font-size: 0.8rem;
   color: #64748b;
+}
+
+.recruit-hint {
+  font-size: 0.7rem;
+  color: #a16207;
+  margin-top: 0.2rem;
+}
+
+.expired-hint {
+  font-size: 0.7rem;
+  color: #dc2626;
+  font-weight: 500;
+  margin-top: 0.2rem;
 }
 
 .crossable-cell {
