@@ -198,7 +198,7 @@
                   </div>
                 </div>
                 <div class="detail-item full-width conflicts-block">
-                  <label>Не пересекать с тестами:</label>
+                  <label>Не пересекать с тестами: <span v-if="conflictingTests.length" class="copy-btn" @click.stop="copyToClipboard(conflictingTests.map(t => t.key).join('\n'))" title="Скопировать все">&#x2398;</span></label>
                   <div v-if="conflictingTests.length" class="conflicts-list">
                     <div v-for="item in conflictingTests" :key="item.key" class="conflict-row">
                       <span v-if="item.status === 'missing_in_config'" class="conflict-indicator missing" title="Рассчитано по датам, но не указано в конфиге теста">&#x26A0;</span>
@@ -209,6 +209,7 @@
                         target="_blank" 
                         class="conflict-key"
                       >{{ item.key }}</a>
+                      <span class="copy-btn" @click.stop="copyToClipboard(item.key)" title="Скопировать">&#x2398;</span>
                     </div>
                   </div>
                   <span v-else class="no-conflicts">Нет пересечений</span>
@@ -487,6 +488,20 @@ export default {
     formatPlatform(name) {
       if (!name) return ''
       return name.toUpperCase() === 'DROID' ? 'ANDROID' : name
+    },
+    copyToClipboard(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text)
+      } else {
+        const textarea = document.createElement('textarea')
+        textarea.value = text
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        document.execCommand('copy')
+        document.body.removeChild(textarea)
+      }
     },
     truncate(str, length) {
       if (!str) return ''
@@ -1023,6 +1038,20 @@ body {
 .conflict-key:hover {
   text-decoration: underline;
   color: #4c1d95;
+}
+
+.copy-btn {
+  cursor: pointer;
+  font-size: 0.7rem;
+  color: #94a3b8;
+  opacity: 0.5;
+  transition: opacity 0.15s;
+  user-select: none;
+}
+
+.copy-btn:hover {
+  opacity: 1;
+  color: #475569;
 }
 
 .no-conflicts {
