@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 ADMIN_ID = int(os.environ["ADMIN_ID"])
+GROUP_CHAT_ID = -5119182722
 
 # CRAB API
 API_BASE_URL = "https://crab.local.playrix.com/api/v1"
@@ -329,7 +330,7 @@ async def _process_due_alerts(context: ContextTypes.DEFAULT_TYPE) -> None:
 
         try:
             msg = _build_alert_message(alert, fresh_item)
-            await context.bot.send_message(chat_id=ADMIN_ID, text=msg, parse_mode="MarkdownV2")
+            await context.bot.send_message(chat_id=GROUP_CHAT_ID, text=msg, parse_mode="MarkdownV2")
             logger.info("Алерт отправлен: %s / %s", key, alert_type)
         except Exception:
             logger.exception("Не удалось отправить алерт %s / %s", key, alert_type)
@@ -388,8 +389,15 @@ def build_overview_message(
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if update.effective_user.id != ADMIN_ID:
-        logger.info("Сообщение от неизвестного пользователя %s проигнорировано", update.effective_user.id)
+    chat_id = update.effective_chat.id
+    is_group = chat_id == GROUP_CHAT_ID
+    is_admin_private = (
+        update.effective_user.id == ADMIN_ID
+        and update.effective_chat.type == "private"
+    )
+
+    if not is_group and not is_admin_private:
+        logger.info("Сообщение из чата %s от пользователя %s проигнорировано", chat_id, update.effective_user.id)
         return
 
     text = (update.message.text or "").strip().lower()
@@ -437,7 +445,7 @@ async def daily_check(context: ContextTypes.DEFAULT_TYPE) -> None:
         refresh_cache(items)
         reply = build_overview_message(items)
         if reply:
-            await context.bot.send_message(chat_id=ADMIN_ID, text=reply, parse_mode="MarkdownV2")
+            await context.bot.send_message(chat_id=GROUP_CHAT_ID, text=reply, parse_mode="MarkdownV2")
             logger.info("Ежедневное уведомление отправлено")
         else:
             logger.info("Нет тестов для ежедневного уведомления")
@@ -475,7 +483,7 @@ def _next_hour_plus_one(tz: ZoneInfo) -> datetime:
 
 
 async def post_init(application) -> None:
-    await application.bot.send_message(chat_id=ADMIN_ID, text="bot is active")
+    await application.bot.send_message(chat_id=GROUP_CHAT_ID, text="bot is active")
     logger.info("Стартовое сообщение отправлено")
 
     try:
