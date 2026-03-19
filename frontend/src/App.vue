@@ -81,7 +81,6 @@
                   <span v-if="sortField === 'abtest_key'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
                 </th>
                 <th>Статус</th>
-                <th>Платформы</th>
                 <th @click="sortBy('users_distribution_type')" class="sortable">
                   Тип распределения
                   <span v-if="sortField === 'users_distribution_type'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
@@ -94,28 +93,27 @@
                   Дата завершения
                   <span v-if="sortField === 'end_at'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
                 </th>
+                <th>DAU</th>
                 <th>Можно пересекать</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="test in filteredTests" :key="test.abtest_id" @click="selectTest(test)" class="test-row" :class="{ 'row-expired': isExpired(test), 'row-recruiting': !isExpired(test) && test.status?.name === 'Запущен' && isRecruiting(test), 'row-running': !isExpired(test) && test.status?.name === 'Запущен' && !isRecruiting(test) }">
+              <tr v-for="test in filteredTests" :key="test.abtest_id" @click="selectTest(test)" class="test-row" :class="{ 'row-expired': isExpired(test) || isOverdueStart(test), 'row-recruiting': !isExpired(test) && !isOverdueStart(test) && test.status?.name === 'Запущен' && isRecruiting(test), 'row-running': !isExpired(test) && !isOverdueStart(test) && test.status?.name === 'Запущен' && !isRecruiting(test) }">
                 <td class="test-key-name">
                   <code>{{ test.abtest_key }}</code>
                   <div class="test-name">{{ test.name }}</div>
                 </td>
                 <td>
-                  <span 
-                    class="status-badge" 
-                    :style="{ 
-                      backgroundColor: test.status?.background_color, 
-                      color: test.status?.text_color 
-                    }"
-                  >
-                    {{ test.status?.short_name || test.status?.name }}
-                  </span>
-                </td>
-                <td>
-                  <div class="platforms">
+                  <div class="status-platforms">
+                    <span 
+                      class="status-badge" 
+                      :style="{ 
+                        backgroundColor: test.status?.background_color, 
+                        color: test.status?.text_color 
+                      }"
+                    >
+                      {{ test.status?.short_name || test.status?.name }}
+                    </span>
                     <span 
                       v-for="platform in (test.platforms || [])" 
                       :key="platform.platform_id"
@@ -130,12 +128,51 @@
                 </td>
                 <td class="dates">
                   <div v-if="test.start_at">{{ formatDate(test.start_at, test.users_distribution_type) }}</div>
-                  <div v-if="isRecruiting(test)" class="recruit-hint">набор до {{ formatDate(test.recruit.end_at, test.users_distribution_type) }}<br>еще {{ recruitRemaining(test) }}</div>
+                  <div v-if="isOverdueStart(test)" class="expired-hint">должно быть запущено!</div>
+                  <div v-else-if="startingSoon(test)" :class="isConfigSent(test) ? 'soon-hint-ok' : 'soon-hint'">через {{ startingSoonText(test) }}</div>
+                  <div v-else-if="isRecruiting(test)" class="recruit-hint">набор до {{ formatDate(test.recruit.end_at, test.users_distribution_type) }}<br>еще {{ recruitRemaining(test) }}</div>
                 </td>
                 <td class="dates">
                   <div v-if="test.end_at">{{ formatDate(test.end_at, test.users_distribution_type) }}</div>
-                  <div v-if="isExpired(test)" class="expired-hint">уже завершено!</div>
-                  <div v-else-if="test.end_at && testRemaining(test)" class="recruit-hint">осталось {{ testRemaining(test) }}</div>
+                  <div v-if="test.status?.name === 'Запущен' && isExpired(test)" class="expired-hint">уже завершено!</div>
+                  <div v-else-if="test.status?.name === 'Запущен' && test.end_at && testRemaining(test)" class="recruit-hint">осталось {{ testRemaining(test) }}</div>
+                </td>
+                <td class="dau-cell" :class="{ 'has-tooltip': dauData[test.abtest_key] }">
+                  <template v-if="dauData[test.abtest_key]">
+                    <div>{{ formatNumber(dauData[test.abtest_key].dau) }}</div>
+                    <div class="dau-date">{{ formatDauDate(dauData[test.abtest_key].date, true) }}</div>
+                    <div class="dau-tooltip">
+                      <svg 
+                        v-if="dauData[test.abtest_key].history?.length > 1"
+                        class="dau-sparkline"
+                        :viewBox="'0 0 120 32'"
+                        preserveAspectRatio="none"
+                      >
+                        <path :d="sparklinePath(dauData[test.abtest_key].history, 120, 32)" fill="none" stroke="rgba(102,126,234,0.5)" stroke-width="1.5"/>
+                        <path :d="sparklineArea(dauData[test.abtest_key].history, 120, 32)" fill="rgba(102,126,234,0.1)" stroke="none"/>
+                        <circle 
+                          :cx="sparklineLastPoint(dauData[test.abtest_key].history, 120, 32).x" 
+                          :cy="sparklineLastPoint(dauData[test.abtest_key].history, 120, 32).y" 
+                          r="2.5" 
+                          fill="#667eea"
+                        />
+                      </svg>
+                      <div class="dau-tooltip-header">Данные на {{ formatDauDate(dauData[test.abtest_key].date) }}</div>
+                      <div class="dau-tooltip-row dau-tooltip-total">
+                        <span>Всего в тесте:</span>
+                        <span>{{ formatNumber(dauData[test.abtest_key].dau) }}</span>
+                      </div>
+                      <div 
+                        v-for="(value, group) in dauData[test.abtest_key].groups" 
+                        :key="group" 
+                        class="dau-tooltip-row"
+                      >
+                        <span>{{ group }}:</span>
+                        <span>{{ formatNumber(value) }}</span>
+                      </div>
+                    </div>
+                  </template>
+                  <span v-else class="dau-na">N/A</span>
                 </td>
                 <td class="crossable-cell" @click.stop>
                   <input 
@@ -279,6 +316,7 @@ export default {
       sortDirection: 'asc',
       selectedTest: null,
       extraSettings: {},
+      dauData: {},
     }
   },
   computed: {
@@ -441,6 +479,14 @@ export default {
         console.error('Fetch extra settings error:', err)
       }
     },
+    async fetchDau() {
+      try {
+        const response = await axios.get(`${API_BASE}/api/dau`)
+        this.dauData = response.data || {}
+      } catch (err) {
+        console.error('Fetch DAU error:', err)
+      }
+    },
     async updateExtra(key, param, value) {
       try {
         const response = await axios.post(`${API_BASE}/api/tests/extra`, {
@@ -529,6 +575,33 @@ export default {
       if (!endAt) return false
       return Date.now() >= new Date(endAt).getTime()
     },
+    isOverdueStart(test) {
+      if (test.status?.name === 'Запущен') return false
+      const startAt = test.start_at
+      if (!startAt) return false
+      return Date.now() >= new Date(startAt).getTime()
+    },
+    startingSoon(test) {
+      if (test.users_distribution_type !== 'SERVER_DYNAMIC') return false
+      const startAt = test.start_at
+      if (!startAt) return false
+      const diff = new Date(startAt).getTime() - Date.now()
+      return diff > 0 && diff <= 24 * 60 * 60 * 1000
+    },
+    startingSoonText(test) {
+      const diff = new Date(test.start_at).getTime() - Date.now()
+      if (diff <= 0) return ''
+      const totalMinutes = Math.floor(diff / (1000 * 60))
+      const hours = Math.floor(totalMinutes / 60)
+      const minutes = totalMinutes % 60
+      if (hours > 0) return `${hours} ч ${minutes} мин`
+      return `${minutes} мин`
+    },
+    isConfigSent(test) {
+      const sentDate = test.dynamic_config?.config_sent_date
+      if (!sentDate) return false
+      return new Date(sentDate).getTime() < Date.now()
+    },
     isRecruiting(test) {
       const startAt = test.recruit?.start_at
       const endAt = test.recruit?.end_at
@@ -561,6 +634,51 @@ export default {
       if (days > 0) return `${days} дн ${hours} ч`
       return `${hours} ч`
     },
+    sparklinePath(history, w, h) {
+      const values = history.map(p => p.dau)
+      const min = Math.min(...values)
+      const max = Math.max(...values)
+      const range = max - min || 1
+      const pad = 2
+      const points = values.map((v, i) => {
+        const x = (i / (values.length - 1)) * w
+        const y = pad + ((max - v) / range) * (h - pad * 2)
+        return `${x},${y}`
+      })
+      return 'M' + points.join('L')
+    },
+    sparklineArea(history, w, h) {
+      const path = this.sparklinePath(history, w, h)
+      return `${path}L${w},${h}L0,${h}Z`
+    },
+    sparklineLastPoint(history, w, h) {
+      const values = history.map(p => p.dau)
+      const min = Math.min(...values)
+      const max = Math.max(...values)
+      const range = max - min || 1
+      const pad = 2
+      const last = values.length - 1
+      return {
+        x: w,
+        y: pad + ((max - values[last]) / range) * (h - pad * 2),
+      }
+    },
+    formatNumber(n) {
+      return n.toLocaleString('ru-RU')
+    },
+    formatDauDate(dateStr, allowRelative = false) {
+      if (!dateStr) return ''
+      if (allowRelative) {
+        const yesterday = new Date()
+        yesterday.setDate(yesterday.getDate() - 1)
+        const [y, m, d] = dateStr.split('-').map(Number)
+        if (yesterday.getFullYear() === y && yesterday.getMonth() + 1 === m && yesterday.getDate() === d) {
+          return 'вчера'
+        }
+      }
+      const [y, m, d] = dateStr.split('-')
+      return `${d}.${m}.${y}`
+    },
     truncate(str, length) {
       if (!str) return ''
       return str.length > length ? str.substring(0, length) + '...' : str
@@ -570,6 +688,7 @@ export default {
     this.fetchTests()
     this.fetchAllTests()
     this.fetchExtraSettings()
+    this.fetchDau()
   }
 }
 </script>
@@ -902,10 +1021,10 @@ body {
   font-weight: 500;
 }
 
-.platforms {
+.status-platforms {
   display: flex;
-  gap: 0.35rem;
   align-items: center;
+  gap: 0.4rem;
 }
 
 .platform-icon {
@@ -939,6 +1058,101 @@ body {
   color: #dc2626;
   font-weight: 500;
   margin-top: 0.2rem;
+}
+
+.soon-hint {
+  font-size: 0.7rem;
+  color: #ea580c;
+  margin-top: 0.2rem;
+}
+
+.soon-hint-ok {
+  font-size: 0.7rem;
+  color: #16a34a;
+  margin-top: 0.2rem;
+}
+
+.dau-cell {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dau-date {
+  font-size: 0.7rem;
+  color: #64748b;
+  font-weight: 400;
+  margin-top: 0.2rem;
+}
+
+.dau-na {
+  color: #94a3b8;
+  font-size: 0.8rem;
+}
+
+.dau-cell.has-tooltip {
+  position: relative;
+  cursor: default;
+}
+
+.dau-tooltip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #1e293b;
+  color: #f1f5f9;
+  border-radius: 8px;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  z-index: 50;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.dau-tooltip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: #1e293b;
+}
+
+.dau-cell.has-tooltip:hover .dau-tooltip {
+  display: block;
+}
+
+.dau-sparkline {
+  width: 100%;
+  height: 32px;
+  margin-bottom: 0.45rem;
+}
+
+.dau-tooltip-header {
+  font-weight: 600;
+  margin-bottom: 0.4rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid #334155;
+  color: #94a3b8;
+  font-size: 0.72rem;
+}
+
+.dau-tooltip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  line-height: 1.6;
+}
+
+.dau-tooltip-total {
+  font-weight: 600;
+  margin-bottom: 0.15rem;
 }
 
 .crossable-cell {

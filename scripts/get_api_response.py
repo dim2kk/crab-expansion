@@ -11,7 +11,7 @@ SCRIPT_DIR = Path(__file__).parent
 DATA_DIR = SCRIPT_DIR.parent / "data"
 JWT_FILE = DATA_DIR / "jwt.json"
 OUTPUT_FILE = SCRIPT_DIR / "api_response.json"
-API_URL = "https://crab.local.playrix.com/api/v1/statuses/"
+API_URL = "https://crab.local.playrix.com/api/v1/abtests/"
 
 # Загружаем .env из корня проекта
 load_dotenv(SCRIPT_DIR.parent / ".env")

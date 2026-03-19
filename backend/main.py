@@ -3,18 +3,24 @@
 CRAB Expansion API - Backend сервер для работы с AB-тестами
 """
 
+import io
 import json
+import logging
 import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
 
+import boto3
+import pandas as pd
 import requests
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 # Загружаем переменные окружения
 # В Docker переменные приходят через env_file, локально из .env в корне
@@ -270,6 +276,78 @@ async def update_extra_settings(update: ExtraSettingsUpdate):
         del all_settings[update.key]
     save_extra_settings(all_settings)
     return all_settings
+
+
+S3_BUCKET = "mktg-redshift-exchange"
+S3_PREFIX = "gs_dmitrim/ab_dau/"
+
+
+def fetch_dau_from_s3() -> dict:
+    """
+    Загружает CSV с DAU из S3, агрегирует по test_id:
+    для каждого теста берёт последнюю дату и суммирует DAU по всем группам.
+    Возвращает dict {test_id: {"dau": int, "date": "YYYY-MM-DD"}}.
+    """
+    s3 = boto3.client(
+        "s3",
+        aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID", ""),
+        aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", ""),
+        region_name=os.environ.get("AWS_DEFAULT_REGION", "us-east-1"),
+    )
+
+    response = s3.list_objects_v2(Bucket=S3_BUCKET, Prefix=S3_PREFIX)
+    csv_files = [
+        obj["Key"]
+        for obj in response.get("Contents", [])
+        if obj["Key"].endswith(".csv")
+    ]
+    if not csv_files:
+        return {}
+
+    obj = s3.get_object(Bucket=S3_BUCKET, Key=csv_files[0])
+    df = pd.read_csv(obj["Body"])
+
+    idx = df.groupby("test_id")["partition_date"].idxmax()
+    last_rows = df.loc[idx][["test_id", "partition_date"]].drop_duplicates()
+    last_date_map = dict(zip(last_rows["test_id"], last_rows["partition_date"]))
+
+    daily_totals = df.groupby(["test_id", "partition_date"])["DAU"].sum().reset_index()
+
+    result = {}
+    for test_id, last_date in last_date_map.items():
+        mask = (df["test_id"] == test_id) & (df["partition_date"] == last_date)
+        rows = df.loc[mask]
+        total_dau = int(rows["DAU"].sum())
+        groups = {
+            row["group_id"]: int(row["DAU"])
+            for _, row in rows.iterrows()
+        }
+
+        history_mask = daily_totals["test_id"] == test_id
+        history = daily_totals.loc[history_mask].sort_values("partition_date")
+        history_list = [
+            {"date": row["partition_date"], "dau": int(row["DAU"])}
+            for _, row in history.iterrows()
+        ]
+
+        result[test_id] = {
+            "dau": total_dau,
+            "date": last_date,
+            "groups": groups,
+            "history": history_list,
+        }
+
+    return result
+
+
+@app.get("/api/dau")
+async def get_dau():
+    """Получить DAU по всем AB-тестам из S3"""
+    try:
+        return fetch_dau_from_s3()
+    except Exception as e:
+        logger.exception("Failed to fetch DAU from S3")
+        raise HTTPException(status_code=500, detail=f"Ошибка загрузки DAU: {str(e)}")
 
 
 if __name__ == "__main__":
