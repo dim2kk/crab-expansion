@@ -53,8 +53,8 @@
           </div>
           <div class="filter-group">
             <label class="checkbox-label">
-              <input type="checkbox" v-model="filterActive" />
-              Только активные
+              <input type="checkbox" v-model="onlyRunning" />
+              Только запущенные тесты
             </label>
           </div>
         </div>
@@ -311,7 +311,7 @@ export default {
       error: null,
       searchQuery: '',
       selectedStatus: '',
-      filterActive: true,
+      onlyRunning: false,
       sortField: 'smart',
       sortDirection: 'asc',
       selectedTest: null,
@@ -354,6 +354,12 @@ export default {
         )
       }
       
+      // Фильтр «Только запущенные тесты» — скрываем Новый (1), Черновик (85), Подготовка (8)
+      if (this.onlyRunning) {
+        const hiddenStatusIds = new Set([1, 85, 8])
+        result = result.filter(test => !hiddenStatusIds.has(test.status?.status_id))
+      }
+
       // Фильтр по статусу
       if (this.selectedStatus) {
         result = result.filter(test => test.status?.status_id === parseInt(this.selectedStatus))
@@ -450,7 +456,7 @@ export default {
       this.error = null
       try {
         const response = await axios.get(`${API_BASE}/api/abtests`, {
-          params: { filter_active: this.filterActive }
+          params: { filter_active: true }
         })
         this.tests = response.data.items || []
         this.statuses = response.data.statuses || {}
