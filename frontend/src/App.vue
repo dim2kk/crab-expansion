@@ -57,6 +57,36 @@
               Только запущенные тесты
             </label>
           </div>
+          <div class="filter-group">
+            <label class="checkbox-label">
+              <input type="checkbox" v-model="onlyNonCrossable" />
+              Только непересекаемые
+            </label>
+          </div>
+          <div class="filter-group" v-if="selectedTestKeys.size > 0">
+            <button 
+              class="btn-selection" 
+              :class="{ active: showOnlySelected }"
+              @click="showOnlySelected = !showOnlySelected; syncUrlParams()"
+            >
+              Только выбранные ({{ selectedTestKeys.size }})
+            </button>
+            <button class="btn-selection-clear" @click="clearSelection" title="Сбросить выбор">✕</button>
+          </div>
+        </div>
+
+        <!-- Переключатель видов -->
+        <div class="view-switcher">
+          <button 
+            class="view-tab" 
+            :class="{ active: viewMode === 'tests' }"
+            @click="switchView('tests')"
+          >Общий список тестов</button>
+          <button 
+            class="view-tab" 
+            :class="{ active: viewMode === 'variables' }"
+            @click="switchView('variables')"
+          >А/Б-переменные в тестах</button>
         </div>
 
         <!-- Ошибка -->
@@ -71,11 +101,132 @@
           <p>Загрузка AB-тестов...</p>
         </div>
 
-        <!-- Таблица тестов -->
+        <!-- Таблица А/Б-переменных (заглушка) -->
+        <div v-else-if="viewMode === 'variables'" class="table-container">
+          <table class="tests-table">
+            <thead>
+              <tr>
+                <th class="select-col"></th>
+                <th @click="sortBy('abtest_key')" class="sortable">
+                  Тест
+                  <span v-if="sortField === 'abtest_key'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
+                </th>
+                <th>Статус</th>
+                <th>DAU</th>
+                <th>DAU тестовых групп</th>
+                <th>А/Б-переменные</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="test in filteredTests" :key="test.abtest_id" class="test-row">
+                <td class="select-col">
+                  <input 
+                    type="checkbox" 
+                    :checked="selectedTestKeys.has(test.abtest_key)"
+                    @change="toggleTestSelection(test.abtest_key)"
+                    class="row-select-checkbox"
+                  />
+                </td>
+                <td class="test-key-name clickable-cell" @click="selectTest(test)">
+                  <code>{{ test.abtest_key }}</code>
+                  <div class="test-name">{{ test.name }}</div>
+                </td>
+                <td>
+                  <div class="status-platforms">
+                    <span 
+                      class="status-badge" 
+                      :style="{ 
+                        backgroundColor: test.status?.background_color, 
+                        color: test.status?.text_color 
+                      }"
+                    >
+                      {{ test.status?.short_name || test.status?.name }}
+                    </span>
+                  </div>
+                </td>
+                <td class="dau-cell" :class="{ 'has-tooltip': dauData[test.abtest_key] }">
+                  <template v-if="dauData[test.abtest_key]">
+                    <div>{{ formatNumber(dauData[test.abtest_key].dau) }}</div>
+                    <div class="dau-date">{{ formatDauDate(dauData[test.abtest_key].date, true) }}</div>
+                    <div class="dau-tooltip">
+                      <svg 
+                        v-if="dauData[test.abtest_key].history?.length > 1"
+                        class="dau-sparkline"
+                        :viewBox="'0 0 120 32'"
+                        preserveAspectRatio="none"
+                      >
+                        <path :d="sparklinePath(dauData[test.abtest_key].history, 120, 32)" fill="none" stroke="rgba(102,126,234,0.5)" stroke-width="1.5"/>
+                        <path :d="sparklineArea(dauData[test.abtest_key].history, 120, 32)" fill="rgba(102,126,234,0.1)" stroke="none"/>
+                        <circle 
+                          :cx="sparklineLastPoint(dauData[test.abtest_key].history, 120, 32).x" 
+                          :cy="sparklineLastPoint(dauData[test.abtest_key].history, 120, 32).y" 
+                          r="2.5" 
+                          fill="#667eea"
+                        />
+                      </svg>
+                      <div class="dau-tooltip-header">Данные на {{ formatDauDate(dauData[test.abtest_key].date) }}</div>
+                      <div class="dau-tooltip-row dau-tooltip-total">
+                        <span>Всего в тесте:</span>
+                        <span>{{ formatNumber(dauData[test.abtest_key].dau) }}</span>
+                      </div>
+                      <div 
+                        v-for="(value, group) in dauData[test.abtest_key].groups" 
+                        :key="group" 
+                        class="dau-tooltip-row"
+                      >
+                        <span>{{ group }}:</span>
+                        <span>{{ formatNumber(value) }}</span>
+                      </div>
+                    </div>
+                  </template>
+                  <span v-else class="dau-na">N/A</span>
+                </td>
+                <td class="dau-cell">
+                  <template v-if="testGroupsDau(test) !== null">
+                    <div>{{ formatNumber(testGroupsDau(test)) }}</div>
+                  </template>
+                  <span v-else class="dau-na">N/A</span>
+                </td>
+                <td class="ab-vars-cell">
+                  <template v-if="hasAbVars(test)">
+                    <div v-for="group in test.players_groups" :key="group.players_group_id" class="ab-var-group">
+                      <div class="ab-var-group-name" :class="{ 'is-referent': group.is_referent }">{{ group.name }}</div>
+                      <div v-if="group.params && typeof group.params === 'object' && Object.keys(group.params).length > 0" class="ab-var-list">
+                        <div v-for="(val, key) in group.params" :key="key" class="ab-var-item">
+                          <span class="ab-var-key">{{ key }}</span> = <span class="ab-var-val">{{ val }}</span>
+                        </div>
+                      </div>
+                      <div v-else class="ab-var-empty">—</div>
+                    </div>
+                  </template>
+                  <span v-else class="dau-na">N/A</span>
+                </td>
+              </tr>
+              <tr v-if="filteredTests.length === 0">
+                <td colspan="7" class="no-data">
+                  Нет данных для отображения
+                </td>
+              </tr>
+            </tbody>
+            <tfoot v-if="filteredTests.length > 0">
+              <tr class="summary-row">
+                <td colspan="4" class="summary-label">Итого</td>
+                <td class="dau-cell summary-value has-tooltip">
+                  {{ formatNumber(filteredTestGroupsDauTotal) }}
+                  <div class="dau-tooltip summary-tooltip">DAU только тех групп теста, которые не отмечены референтными (контрольными, с дефолтным функционалом). Не учитываются пересечения! Из-за этого DAU может дублироваться между тестами.</div>
+                </td>
+                <td colspan="2"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <!-- Таблица тестов (основной вид) -->
         <div v-else class="table-container">
           <table class="tests-table">
             <thead>
               <tr>
+                <th class="select-col"></th>
                 <th @click="sortBy('abtest_key')" class="sortable">
                   Тест
                   <span v-if="sortField === 'abtest_key'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
@@ -98,8 +249,16 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="test in filteredTests" :key="test.abtest_id" @click="selectTest(test)" class="test-row" :class="{ 'row-expired': isExpired(test) || isOverdueStart(test), 'row-recruiting': !isExpired(test) && !isOverdueStart(test) && test.status?.name === 'Запущен' && isRecruiting(test), 'row-running': !isExpired(test) && !isOverdueStart(test) && test.status?.name === 'Запущен' && !isRecruiting(test) }">
-                <td class="test-key-name">
+              <tr v-for="test in filteredTests" :key="test.abtest_id" class="test-row" :class="{ 'row-expired': isExpired(test) || isOverdueStart(test), 'row-recruiting': !isExpired(test) && !isOverdueStart(test) && test.status?.name === 'Запущен' && isRecruiting(test), 'row-running': !isExpired(test) && !isOverdueStart(test) && test.status?.name === 'Запущен' && !isRecruiting(test) }">
+                <td class="select-col">
+                  <input 
+                    type="checkbox" 
+                    :checked="selectedTestKeys.has(test.abtest_key)"
+                    @change="toggleTestSelection(test.abtest_key)"
+                    class="row-select-checkbox"
+                  />
+                </td>
+                <td class="test-key-name clickable-cell" @click="selectTest(test)">
                   <code>{{ test.abtest_key }}</code>
                   <div class="test-name">{{ test.name }}</div>
                 </td>
@@ -174,7 +333,7 @@
                   </template>
                   <span v-else class="dau-na">N/A</span>
                 </td>
-                <td class="crossable-cell" @click.stop>
+                <td class="crossable-cell">
                   <input 
                     type="checkbox" 
                     :checked="extraSettings[test.abtest_key]?.crossable"
@@ -184,7 +343,7 @@
                 </td>
               </tr>
               <tr v-if="filteredTests.length === 0">
-                <td colspan="7" class="no-data">
+                <td colspan="8" class="no-data">
                   Нет данных для отображения
                 </td>
               </tr>
@@ -312,11 +471,16 @@ export default {
       searchQuery: '',
       selectedStatus: '',
       onlyRunning: false,
+      onlyNonCrossable: false,
       sortField: 'smart',
       sortDirection: 'asc',
       selectedTest: null,
       extraSettings: {},
       dauData: {},
+      viewMode: 'tests',
+      selectedTestKeys: new Set(),
+      showOnlySelected: false,
+      pendingSelectedIds: null,
     }
   },
   computed: {
@@ -360,9 +524,19 @@ export default {
         result = result.filter(test => !hiddenStatusIds.has(test.status?.status_id))
       }
 
+      // Фильтр «Только непересекаемые» — скрываем тесты с галочкой «Можно пересекать»
+      if (this.onlyNonCrossable) {
+        result = result.filter(test => !this.extraSettings[test.abtest_key]?.crossable)
+      }
+
       // Фильтр по статусу
       if (this.selectedStatus) {
         result = result.filter(test => test.status?.status_id === parseInt(this.selectedStatus))
+      }
+
+      // Кастомная фильтрация — только выбранные тесты
+      if (this.showOnlySelected && this.selectedTestKeys.size > 0) {
+        result = result.filter(test => this.selectedTestKeys.has(test.abtest_key))
       }
       
       // Сортировка
@@ -394,6 +568,14 @@ export default {
       
       return result
     },
+    filteredTestGroupsDauTotal() {
+      let sum = 0
+      for (const test of this.filteredTests) {
+        const val = this.testGroupsDau(test)
+        if (val !== null) sum += val
+      }
+      return sum
+    },
     conflictingTests() {
       if (!this.selectedTest) return []
       const sel = this.selectedTest
@@ -410,7 +592,8 @@ export default {
           if (this.extraSettings[test.abtest_key]?.crossable) return
 
           const tStart = test.start_at ? new Date(test.start_at).getTime() : null
-          const tEnd = test.end_at ? new Date(test.end_at).getTime() : null
+          const tRealEnd = test.dynamic_config?.manually_stopped_at || test.end_at
+          const tEnd = tRealEnd ? new Date(tRealEnd).getTime() : null
           if (!tStart) return
 
           const aEnd = recruitEnd || Infinity
@@ -685,13 +868,95 @@ export default {
       const [y, m, d] = dateStr.split('-')
       return `${d}.${m}.${y}`
     },
+    hasAbVars(test) {
+      if (!test.players_groups?.length) return false
+      return test.players_groups.some(g =>
+        g.params && typeof g.params === 'object' && Object.keys(g.params).length > 0
+      )
+    },
+    testGroupsDau(test) {
+      const dau = this.dauData[test.abtest_key]
+      if (!dau?.groups || !test.players_groups?.length) return null
+      const testGroupNames = new Set(
+        test.players_groups
+          .filter(g => g.is_referent === false)
+          .map(g => g.name)
+      )
+      let sum = 0
+      let found = false
+      for (const [name, value] of Object.entries(dau.groups)) {
+        if (testGroupNames.has(name)) {
+          sum += value
+          found = true
+        }
+      }
+      return found ? sum : null
+    },
     truncate(str, length) {
       if (!str) return ''
       return str.length > length ? str.substring(0, length) + '...' : str
+    },
+    toggleTestSelection(abtestKey) {
+      if (this.selectedTestKeys.has(abtestKey)) {
+        this.selectedTestKeys.delete(abtestKey)
+      } else {
+        this.selectedTestKeys.add(abtestKey)
+      }
+      this.selectedTestKeys = new Set(this.selectedTestKeys)
+      if (this.selectedTestKeys.size === 0) {
+        this.showOnlySelected = false
+      }
+      this.syncUrlParams()
+    },
+    clearSelection() {
+      this.selectedTestKeys = new Set()
+      this.showOnlySelected = false
+      this.syncUrlParams()
+    },
+    switchView(mode) {
+      this.viewMode = mode
+      this.syncUrlParams()
+    },
+    syncUrlParams() {
+      const parts = []
+      if (this.viewMode === 'variables') {
+        parts.push('view=variables')
+      }
+      if (this.selectedTestKeys.size > 0) {
+        const ids = this.tests
+          .filter(t => this.selectedTestKeys.has(t.abtest_key))
+          .map(t => t.abtest_id)
+        parts.push('sel=' + ids.join(','))
+      }
+      if (this.showOnlySelected && this.selectedTestKeys.size > 0) {
+        parts.push('only=1')
+      }
+      const qs = parts.length ? '?' + parts.join('&') : ''
+      window.history.replaceState({}, '', window.location.pathname + qs)
+    },
+    applyPendingSelection() {
+      if (!this.pendingSelectedIds || this.tests.length === 0) return
+      const idSet = new Set(this.pendingSelectedIds)
+      const keys = this.tests
+        .filter(t => idSet.has(t.abtest_id))
+        .map(t => t.abtest_key)
+      this.selectedTestKeys = new Set(keys)
+      this.pendingSelectedIds = null
     }
   },
   mounted() {
-    this.fetchTests()
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('view') === 'variables') {
+      this.viewMode = 'variables'
+    }
+    const selParam = params.get('sel')
+    if (selParam) {
+      this.pendingSelectedIds = selParam.split(',').map(Number).filter(n => !isNaN(n))
+      if (params.get('only') === '1') {
+        this.showOnlySelected = true
+      }
+    }
+    this.fetchTests().then(() => this.applyPendingSelection())
     this.fetchAllTests()
     this.fetchExtraSettings()
     this.fetchDau()
@@ -891,6 +1156,189 @@ body {
   cursor: pointer;
 }
 
+/* Row selection */
+.select-col {
+  width: 36px;
+  min-width: 36px;
+  max-width: 36px;
+  text-align: center;
+  padding-left: 1rem !important;
+  padding-right: 0.15rem !important;
+}
+
+.row-select-checkbox {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: #667eea;
+}
+
+.btn-selection {
+  padding: 0.4rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.btn-selection:hover {
+  border-color: #667eea;
+  color: #667eea;
+}
+
+.btn-selection.active {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.btn-selection-clear {
+  background: none;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  color: #94a3b8;
+  font-size: 0.85rem;
+  cursor: pointer;
+  padding: 0.35rem 0.5rem;
+  line-height: 1;
+  transition: all 0.15s ease;
+}
+
+.btn-selection-clear:hover {
+  color: #dc2626;
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+/* Summary row */
+.summary-row {
+  background: #f8fafc;
+  border-top: 2px solid #e2e8f0;
+}
+
+.summary-label {
+  text-align: right;
+  font-weight: 600;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  padding-right: 1.5rem !important;
+}
+
+.summary-value {
+  font-weight: 700 !important;
+  color: #1e293b !important;
+  position: relative;
+  cursor: default;
+}
+
+.summary-tooltip {
+  white-space: normal !important;
+  width: 280px;
+  line-height: 1.5;
+  font-weight: 400 !important;
+  font-size: 0.78rem !important;
+}
+
+.summary-value:hover .dau-tooltip {
+  display: block;
+}
+
+/* AB Variables */
+.ab-vars-cell {
+  font-size: 0.78rem;
+  vertical-align: top;
+  padding-top: 0.75rem !important;
+}
+
+.ab-var-group {
+  margin-bottom: 0.5rem;
+}
+
+.ab-var-group:last-child {
+  margin-bottom: 0;
+}
+
+.ab-var-group-name {
+  font-weight: 600;
+  color: #1e293b;
+  margin-bottom: 0.15rem;
+}
+
+.ab-var-group-name.is-referent {
+  color: #64748b;
+}
+
+.ab-var-list {
+  padding-left: 0.75rem;
+}
+
+.ab-var-item {
+  line-height: 1.6;
+  color: #475569;
+}
+
+.ab-var-key {
+  color: #5b21b6;
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 0.72rem;
+}
+
+.ab-var-val {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.ab-var-empty {
+  padding-left: 0.75rem;
+  color: #94a3b8;
+}
+
+/* View Switcher */
+.view-switcher {
+  display: flex;
+  margin-bottom: 1.5rem;
+  background: #ffffff;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  overflow: hidden;
+}
+
+.view-tab {
+  flex: 1;
+  padding: 0.85rem 1.25rem;
+  border: none;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+}
+
+.view-tab:first-child {
+  border-right: 1px solid #e2e8f0;
+}
+
+.view-tab:hover:not(.active) {
+  background: #f8fafc;
+  color: #475569;
+}
+
+.view-tab.active {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #ffffff;
+  font-weight: 600;
+}
+
 /* Error Banner */
 .error-banner {
   background: #fef2f2;
@@ -950,7 +1398,7 @@ body {
 .tests-table td {
   padding: 1rem;
   text-align: left;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 2px solid #e2e8f0;
 }
 
 .tests-table th {
@@ -972,8 +1420,15 @@ body {
 }
 
 .test-row {
-  cursor: pointer;
   transition: background-color 0.2s;
+}
+
+.clickable-cell {
+  cursor: pointer;
+}
+
+.clickable-cell:hover code {
+  background: #ddd6fe;
 }
 
 .test-row:hover {
