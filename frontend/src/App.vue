@@ -33,7 +33,7 @@
 
         <!-- Фильтры -->
         <div class="filters">
-          <div class="filter-group">
+          <div class="filter-group filter-group-search">
             <label>Поиск:</label>
             <input 
               v-model="searchQuery" 
@@ -72,6 +72,17 @@
               Только выбранные ({{ selectedTestKeys.size }})
             </button>
             <button class="btn-selection-clear" @click="clearSelection" title="Сбросить выбор">✕</button>
+          </div>
+          <div class="filter-group filter-group-export" v-if="viewMode === 'tests'">
+            <button class="btn btn-secondary btn-export" @click="exportCurrentViewToCsv" :disabled="filteredTests.length === 0">
+              ⬇ CSV
+            </button>
+            <span class="export-help has-tooltip">
+              ?
+              <span class="dau-tooltip summary-tooltip export-help-tooltip">
+                Выгрузка в CSV текущего отображения. Только столбиков у которых в заголовке проставлены галочки
+              </span>
+            </span>
           </div>
         </div>
 
@@ -228,23 +239,64 @@
               <tr>
                 <th class="select-col"></th>
                 <th @click="sortBy('abtest_key')" class="sortable">
-                  Тест
+                  <div class="th-with-export-toggle th-with-export-toggle-multi">
+                    <span>Тест</span>
+                    <span class="export-col-toggle-group" @click.stop>
+                      <label class="export-col-toggle export-col-toggle-inline" title="Выгружать название теста">
+                        <input type="checkbox" v-model="exportColumns.testName" />
+                        <span>назв.</span>
+                      </label>
+                      <label class="export-col-toggle export-col-toggle-inline" title="Выгружать идентификатор теста">
+                        <input type="checkbox" v-model="exportColumns.testId" />
+                        <span>id</span>
+                      </label>
+                    </span>
+                  </div>
                   <span v-if="sortField === 'abtest_key'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
                 </th>
-                <th>Статус</th>
+                <th>
+                  <div class="th-with-export-toggle">
+                    <span>Статус</span>
+                    <label class="export-col-toggle" title="Включить колонку в CSV">
+                      <input type="checkbox" v-model="exportColumns.status" @click.stop />
+                    </label>
+                  </div>
+                </th>
                 <th @click="sortBy('users_distribution_type')" class="sortable">
-                  Тип распределения
+                  <div class="th-with-export-toggle">
+                    <span>Тип распределения</span>
+                    <label class="export-col-toggle" title="Включить колонку в CSV">
+                      <input type="checkbox" v-model="exportColumns.distributionType" @click.stop />
+                    </label>
+                  </div>
                   <span v-if="sortField === 'users_distribution_type'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
                 </th>
                 <th @click="sortBy('start_at')" class="sortable">
-                  Дата старта
+                  <div class="th-with-export-toggle">
+                    <span>Дата старта</span>
+                    <label class="export-col-toggle" title="Включить колонку в CSV">
+                      <input type="checkbox" v-model="exportColumns.startAt" @click.stop />
+                    </label>
+                  </div>
                   <span v-if="sortField === 'start_at'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
                 </th>
                 <th @click="sortBy('end_at')" class="sortable">
-                  Дата завершения
+                  <div class="th-with-export-toggle">
+                    <span>Дата завершения</span>
+                    <label class="export-col-toggle" title="Включить колонку в CSV">
+                      <input type="checkbox" v-model="exportColumns.endAt" @click.stop />
+                    </label>
+                  </div>
                   <span v-if="sortField === 'end_at'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
                 </th>
-                <th>DAU</th>
+                <th>
+                  <div class="th-with-export-toggle">
+                    <span>DAU</span>
+                    <label class="export-col-toggle" title="Включить колонку в CSV">
+                      <input type="checkbox" v-model="exportColumns.dau" @click.stop />
+                    </label>
+                  </div>
+                </th>
                 <th>Можно пересекать</th>
               </tr>
             </thead>
@@ -481,6 +533,15 @@ export default {
       selectedTestKeys: new Set(),
       showOnlySelected: false,
       pendingSelectedIds: null,
+      exportColumns: {
+        testName: true,
+        testId: true,
+        status: true,
+        distributionType: true,
+        startAt: true,
+        endAt: true,
+        dau: true,
+      },
     }
   },
   computed: {
@@ -730,6 +791,110 @@ export default {
         result += ` ${hours}:${minutes}`
       }
       return result
+    },
+    formatCsvDate(dateStr) {
+      if (!dateStr) return ''
+      const date = new Date(dateStr)
+      if (isNaN(date.getTime())) return ''
+      const msk = new Date(date.toLocaleString('en-US', { timeZone: 'Europe/Moscow' }))
+      const day = String(msk.getDate()).padStart(2, '0')
+      const month = String(msk.getMonth() + 1).padStart(2, '0')
+      const year = msk.getFullYear()
+      const hours = String(msk.getHours()).padStart(2, '0')
+      const minutes = String(msk.getMinutes()).padStart(2, '0')
+      return `${day}.${month}.${year} ${hours}:${minutes}`
+    },
+    formatTestNameForCsv(test) {
+      return (test.name || '').trim()
+    },
+    formatTestIdForCsv(test) {
+      return (test.abtest_key || '').trim()
+    },
+    formatPlatformForCsv(name) {
+      const normalized = (name || '').toUpperCase()
+      if (normalized === 'IOS') return 'iOS'
+      if (normalized === 'DROID' || normalized === 'ANDROID') return 'Android'
+      return name || ''
+    },
+    formatPlatformsForCsv(test) {
+      if (!Array.isArray(test.platforms) || test.platforms.length === 0) return ''
+      return test.platforms
+        .map(platform => this.formatPlatformForCsv(platform.short_name))
+        .filter(Boolean)
+        .join(', ')
+    },
+    csvEscape(value) {
+      const str = String(value ?? '')
+      if (/[",\n]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`
+      }
+      return str
+    },
+    exportCurrentViewToCsv() {
+      const headers = []
+      const extractors = []
+
+      if (this.exportColumns.testName) {
+        headers.push('НАЗВАНИЕ')
+        extractors.push(test => this.formatTestNameForCsv(test))
+      }
+      if (this.exportColumns.testId) {
+        headers.push('ID')
+        extractors.push(test => this.formatTestIdForCsv(test))
+      }
+      if (this.exportColumns.status) {
+        headers.push('СТАТУС')
+        extractors.push(test => test.status?.short_name || test.status?.name || '')
+        headers.push('ПЛАТФОРМА')
+        extractors.push(test => this.formatPlatformsForCsv(test))
+      }
+      if (this.exportColumns.distributionType) {
+        headers.push('ТИП РАСПРЕДЕЛЕНИЯ')
+        extractors.push(test => test.users_distribution_type || '')
+      }
+      if (this.exportColumns.startAt) {
+        headers.push('ДАТА СТАРТА')
+        extractors.push(test => this.formatCsvDate(test.start_at))
+      }
+      if (this.exportColumns.endAt) {
+        headers.push('ДАТА ЗАВЕРШЕНИЯ')
+        extractors.push(test => this.formatCsvDate(test.end_at))
+      }
+      if (this.exportColumns.dau) {
+        headers.push('DAU')
+        extractors.push(test => this.dauData[test.abtest_key]?.dau ?? '')
+      }
+
+      if (headers.length === 0) {
+        this.error = 'Выберите хотя бы один столбец для экспорта в CSV'
+        return
+      }
+
+      const lines = []
+      lines.push(headers.map(this.csvEscape).join(','))
+      this.filteredTests.forEach(test => {
+        const row = extractors.map(extract => this.csvEscape(extract(test)))
+        lines.push(row.join(','))
+      })
+
+      const csvContent = '\uFEFF' + lines.join('\n')
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+      const now = new Date()
+      const stamp = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, '0'),
+        String(now.getDate()).padStart(2, '0'),
+        String(now.getHours()).padStart(2, '0'),
+        String(now.getMinutes()).padStart(2, '0'),
+      ].join('-')
+
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = `tests-export-${stamp}.csv`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(link.href)
     },
     formatPlatform(name) {
       if (!name) return ''
@@ -1110,17 +1275,69 @@ body {
   padding: 1.25rem;
   margin-bottom: 1.5rem;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 1.5rem;
   align-items: center;
   border: 1px solid #e2e8f0;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  overflow-x: auto;
 }
 
 .filter-group {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex: 0 0 auto;
+}
+
+.filter-group-search {
+  flex: 1 1 auto;
+  min-width: 260px;
+}
+
+.filter-group-export {
+  margin-left: auto;
+}
+
+.btn-export {
+  white-space: nowrap;
+}
+
+.export-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9999px;
+  color: #64748b;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+  position: relative;
+}
+
+.export-help:hover .dau-tooltip {
+  display: block;
+}
+
+.export-help-tooltip {
+  left: auto;
+  right: -6px;
+  transform: none;
+  white-space: normal;
+  width: 260px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+}
+
+.export-help-tooltip::after {
+  left: auto;
+  right: 10px;
+  transform: none;
 }
 
 .filter-group label {
@@ -1139,7 +1356,7 @@ body {
 }
 
 .search-input {
-  width: 300px;
+  width: min(300px, 100%);
 }
 
 .search-input:focus,
@@ -1417,6 +1634,42 @@ body {
 
 .tests-table th.sortable:hover {
   color: #5b21b6;
+}
+
+.th-with-export-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.th-with-export-toggle-multi {
+  align-items: flex-start;
+}
+
+.export-col-toggle {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.export-col-toggle input {
+  width: 14px;
+  height: 14px;
+  accent-color: #667eea;
+}
+
+.export-col-toggle-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.export-col-toggle-inline {
+  gap: 0.2rem;
+  font-size: 0.62rem;
+  text-transform: none;
+  letter-spacing: normal;
+  color: #64748b;
 }
 
 .test-row {
@@ -1840,8 +2093,7 @@ body {
   }
   
   .filters {
-    flex-direction: column;
-    align-items: stretch;
+    gap: 0.9rem;
   }
   
   .search-input {
