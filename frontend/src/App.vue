@@ -198,10 +198,18 @@
                   </template>
                   <span v-else class="dau-na">N/A</span>
                 </td>
-                <td class="ab-vars-cell">
+                <td
+                  class="ab-vars-cell"
+                  :class="{ 'ab-vars-cell--manual': hasManualAbVars(test) }"
+                >
                   <template v-if="hasDisplayAbVars(test)">
+                    <span
+                      v-if="hasManualAbVars(test)"
+                      class="ab-vars-manual-badge"
+                      title="Переменные заданы вручную и хранятся локально"
+                    >edited manually</span>
                     <div v-for="group in test.players_groups" :key="group.players_group_id" class="ab-var-group">
-                      <div class="ab-var-group-name" :class="{ 'is-referent': group.is_referent }">{{ group.name }}</div>
+                      <div class="ab-var-group-name">{{ group.name }}</div>
                       <div v-if="Object.keys(getDisplayedGroupParams(test, group)).length > 0" class="ab-var-list">
                         <div v-for="(val, key) in getDisplayedGroupParams(test, group)" :key="key" class="ab-var-item">
                           <span class="ab-var-key">{{ key }}</span> = <span class="ab-var-val">{{ val }}</span>
@@ -456,15 +464,22 @@
                   </div>
                 </div>
                 <div class="detail-item full-width manual-vars-block" v-if="canEditManualAbVars(selectedTest)">
-                  <label>Ручные А/Б-переменные (если нет данных из API):</label>
+                  <label>А/Б-переменные (редактирование):</label>
                   <p class="manual-vars-help">
-                    Для каждой группы укажите JSON-объект в формате `params`. Пустое значение допустимо: {}.
+                    Для каждой группы — JSON-объект в формате params, допустимо пустое значение {}
                   </p>
                   <div class="manual-vars-grid">
                     <div v-for="group in selectedTest.players_groups" :key="'manual-' + group.players_group_id" class="manual-var-editor">
-                      <div class="manual-var-title">
-                        {{ group.name }}
-                        <span v-if="group.is_referent" class="ref-tag"> (реф)</span>
+                      <div class="manual-var-title-row">
+                        <div class="manual-var-title">
+                          {{ group.name }}
+                          <span v-if="group.is_referent" class="ref-tag"> (реф)</span>
+                        </div>
+                        <button
+                          type="button"
+                          class="manual-var-reset"
+                          @click="resetManualAbVarsGroup(selectedTest, group)"
+                        >reset</button>
                       </div>
                       <textarea
                         v-model="manualAbVarsDraft[group.players_group_id]"
@@ -1081,43 +1096,89 @@ export default {
       )
     },
     canEditManualAbVars(test) {
-      return Boolean(test?.players_groups?.length) && !this.hasAbVars(test)
+      return Boolean(test?.players_groups?.length)
+    },
+    getApiDefaultParams(group) {
+      const p = group?.params
+      if (p && typeof p === 'object' && !Array.isArray(p)) {
+        return { ...p }
+      }
+      return {}
+    },
+    paramsEqual(a, b) {
+      if (a === b) return true
+      if (a == null || b == null) return a === b
+      if (typeof a !== 'object' || typeof b !== 'object') return a === b
+      if (Array.isArray(a) || Array.isArray(b)) return JSON.stringify(a) === JSON.stringify(b)
+      const ka = Object.keys(a).sort()
+      const kb = Object.keys(b).sort()
+      if (ka.length !== kb.length) return false
+      for (let i = 0; i < ka.length; i++) {
+        const k = ka[i]
+        if (k !== kb[i]) return false
+        if (!this.paramsEqual(a[k], b[k])) return false
+      }
+      return true
     },
     hasManualAbVars(test) {
-      if (!test?.players_groups?.length) return false
+      if (!test?.abtest_key) return false
       const manualByGroup = this.extraSettings[test.abtest_key]?.manual_ab_vars
-      if (!manualByGroup || typeof manualByGroup !== 'object') return false
-      return test.players_groups.some(group => Object.prototype.hasOwnProperty.call(manualByGroup, String(group.players_group_id)))
+      return Boolean(
+        manualByGroup &&
+          typeof manualByGroup === 'object' &&
+          !Array.isArray(manualByGroup) &&
+          Object.keys(manualByGroup).length > 0
+      )
     },
     hasDisplayAbVars(test) {
       return this.hasAbVars(test) || this.hasManualAbVars(test)
     },
     getDisplayedGroupParams(test, group) {
-      if (group.params && typeof group.params === 'object') {
-        return group.params
-      }
-      if (this.hasAbVars(test)) {
+      const id = String(group.players_group_id)
+      const manualByGroup = this.extraSettings[test.abtest_key]?.manual_ab_vars
+      if (
+        manualByGroup &&
+        typeof manualByGroup === 'object' &&
+        !Array.isArray(manualByGroup) &&
+        Object.prototype.hasOwnProperty.call(manualByGroup, id)
+      ) {
+        const manual = manualByGroup[id]
+        if (manual && typeof manual === 'object' && !Array.isArray(manual)) {
+          return manual
+        }
         return {}
       }
-      const manualByGroup = this.extraSettings[test.abtest_key]?.manual_ab_vars
-      const manual = manualByGroup?.[String(group.players_group_id)]
-      if (manual && typeof manual === 'object' && !Array.isArray(manual)) {
-        return manual
-      }
-      return {}
+      return this.getApiDefaultParams(group)
     },
     initManualAbVarsEditor(test) {
-      this.manualAbVarsDraft = {}
       this.manualAbVarsErrors = {}
       this.manualAbVarsFormError = ''
-      if (!this.canEditManualAbVars(test)) return
+      if (!this.canEditManualAbVars(test)) {
+        this.manualAbVarsDraft = {}
+        return
+      }
       const manualByGroup = this.extraSettings[test.abtest_key]?.manual_ab_vars || {}
+      const draft = {}
       for (const group of test.players_groups) {
         const key = String(group.players_group_id)
-        const value = manualByGroup[key]
-        const normalized = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-        this.manualAbVarsDraft[key] = JSON.stringify(normalized, null, 2)
+        const fromManual = Object.prototype.hasOwnProperty.call(manualByGroup, key)
+        const base = fromManual ? manualByGroup[key] : this.getApiDefaultParams(group)
+        const normalized = base && typeof base === 'object' && !Array.isArray(base) ? base : {}
+        draft[key] = JSON.stringify(normalized, null, 2)
       }
+      this.manualAbVarsDraft = draft
+    },
+    resetManualAbVarsGroup(test, group) {
+      if (!test?.players_groups?.length) return
+      const key = String(group.players_group_id)
+      const def = this.getApiDefaultParams(group)
+      this.manualAbVarsDraft = {
+        ...this.manualAbVarsDraft,
+        [key]: JSON.stringify(def, null, 2),
+      }
+      const err = { ...this.manualAbVarsErrors }
+      delete err[key]
+      this.manualAbVarsErrors = err
     },
     async saveManualAbVars() {
       if (!this.selectedTest || !this.canEditManualAbVars(this.selectedTest)) return
@@ -1148,9 +1209,19 @@ export default {
         return
       }
 
+      let allMatchApi = true
+      for (const group of this.selectedTest.players_groups) {
+        const key = String(group.players_group_id)
+        if (!this.paramsEqual(nextManualAbVars[key], this.getApiDefaultParams(group))) {
+          allMatchApi = false
+          break
+        }
+      }
+
       this.manualAbVarsFormError = ''
       this.manualAbVarsSaving = true
-      const saved = await this.updateExtra(this.selectedTest.abtest_key, 'manual_ab_vars', nextManualAbVars)
+      const payload = allMatchApi ? null : nextManualAbVars
+      const saved = await this.updateExtra(this.selectedTest.abtest_key, 'manual_ab_vars', payload)
       this.manualAbVarsSaving = false
       if (saved) {
         this.initManualAbVarsEditor(this.selectedTest)
@@ -1586,9 +1657,30 @@ body {
 
 /* AB Variables */
 .ab-vars-cell {
+  position: relative;
   font-size: 0.78rem;
   vertical-align: top;
   padding-top: 0.75rem !important;
+}
+
+.ab-vars-cell--manual {
+  padding-right: 5.25rem !important;
+}
+
+.ab-vars-manual-badge {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.45rem;
+  max-width: 5rem;
+  text-align: right;
+  line-height: 1.15;
+  font-size: 0.58rem;
+  font-weight: 500;
+  color: #cbd5e1;
+  letter-spacing: 0.02em;
+  user-select: none;
+  pointer-events: auto;
+  cursor: help;
 }
 
 .ab-var-group {
@@ -1603,10 +1695,6 @@ body {
   font-weight: 600;
   color: #1e293b;
   margin-bottom: 0.15rem;
-}
-
-.ab-var-group-name.is-referent {
-  color: #64748b;
 }
 
 .ab-var-list {
@@ -2149,11 +2237,39 @@ body {
   padding: 0.65rem;
 }
 
+.manual-var-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.45rem;
+}
+
 .manual-var-title {
   font-size: 0.82rem;
   font-weight: 600;
   color: #1e293b;
-  margin-bottom: 0.45rem;
+  margin-bottom: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.manual-var-reset {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.65rem;
+  text-transform: lowercase;
+  cursor: pointer;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  line-height: 1.2;
+}
+
+.manual-var-reset:hover {
+  color: #64748b;
+  background: #e2e8f0;
 }
 
 .manual-var-input {

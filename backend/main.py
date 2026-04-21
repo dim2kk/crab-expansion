@@ -270,7 +270,14 @@ async def update_extra_settings(update: ExtraSettingsUpdate):
     all_settings = load_extra_settings()
     if update.key not in all_settings:
         all_settings[update.key] = {}
-    all_settings[update.key].update(update.settings)
+    for sk, sv in update.settings.items():
+        # Снять локальные А/Б-переменные: null или пустой объект не храним в JSON
+        if sk == "manual_ab_vars" and (sv is None or sv == {}):
+            all_settings[update.key].pop("manual_ab_vars", None)
+        elif sv is None:
+            all_settings[update.key].pop(sk, None)
+        else:
+            all_settings[update.key][sk] = sv
     # Удаляем ключ теста, если все настройки сброшены (все значения falsy)
     if not any(all_settings[update.key].values()):
         del all_settings[update.key]
