@@ -199,11 +199,11 @@
                   <span v-else class="dau-na">N/A</span>
                 </td>
                 <td class="ab-vars-cell">
-                  <template v-if="hasAbVars(test)">
+                  <template v-if="hasDisplayAbVars(test)">
                     <div v-for="group in test.players_groups" :key="group.players_group_id" class="ab-var-group">
                       <div class="ab-var-group-name" :class="{ 'is-referent': group.is_referent }">{{ group.name }}</div>
-                      <div v-if="group.params && typeof group.params === 'object' && Object.keys(group.params).length > 0" class="ab-var-list">
-                        <div v-for="(val, key) in group.params" :key="key" class="ab-var-item">
+                      <div v-if="Object.keys(getDisplayedGroupParams(test, group)).length > 0" class="ab-var-list">
+                        <div v-for="(val, key) in getDisplayedGroupParams(test, group)" :key="key" class="ab-var-item">
                           <span class="ab-var-key">{{ key }}</span> = <span class="ab-var-val">{{ val }}</span>
                         </div>
                       </div>
@@ -455,6 +455,39 @@
                     </div>
                   </div>
                 </div>
+                <div class="detail-item full-width manual-vars-block" v-if="canEditManualAbVars(selectedTest)">
+                  <label>Ручные А/Б-переменные (если нет данных из API):</label>
+                  <p class="manual-vars-help">
+                    Для каждой группы укажите JSON-объект в формате `params`. Пустое значение допустимо: {}.
+                  </p>
+                  <div class="manual-vars-grid">
+                    <div v-for="group in selectedTest.players_groups" :key="'manual-' + group.players_group_id" class="manual-var-editor">
+                      <div class="manual-var-title">
+                        {{ group.name }}
+                        <span v-if="group.is_referent" class="ref-tag"> (реф)</span>
+                      </div>
+                      <textarea
+                        v-model="manualAbVarsDraft[group.players_group_id]"
+                        class="manual-var-input"
+                        spellcheck="false"
+                        rows="4"
+                        placeholder="{}"
+                      ></textarea>
+                      <div v-if="manualAbVarsErrors[String(group.players_group_id)]" class="manual-var-error">
+                        {{ manualAbVarsErrors[String(group.players_group_id)] }}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="manual-vars-actions">
+                    <button class="btn btn-secondary" @click="initManualAbVarsEditor(selectedTest)" :disabled="manualAbVarsSaving">
+                      Сбросить
+                    </button>
+                    <button class="btn btn-primary" @click="saveManualAbVars" :disabled="manualAbVarsSaving">
+                      {{ manualAbVarsSaving ? 'Сохранение...' : 'Сохранить' }}
+                    </button>
+                  </div>
+                  <div v-if="manualAbVarsFormError" class="manual-vars-form-error">{{ manualAbVarsFormError }}</div>
+                </div>
                 <div class="detail-item full-width conflicts-block">
                   <label>Не пересекать с тестами: <span v-if="conflictingTests.length" class="copy-btn" @click.stop="copyToClipboard(conflictingTests.map(t => t.key).join('\n'))" title="Скопировать все">&#x2398;</span></label>
                   <div v-if="conflictingTests.length" class="conflicts-list">
@@ -542,6 +575,10 @@ export default {
         endAt: true,
         dau: true,
       },
+      manualAbVarsDraft: {},
+      manualAbVarsErrors: {},
+      manualAbVarsFormError: '',
+      manualAbVarsSaving: false,
     }
   },
   computed: {
@@ -744,8 +781,11 @@ export default {
           settings: { [param]: value },
         })
         this.extraSettings = response.data || {}
+        return true
       } catch (err) {
         console.error('Update extra settings error:', err)
+        this.error = 'Не удалось сохранить локальные настройки теста'
+        return false
       }
     },
     async refreshToken() {
@@ -776,6 +816,7 @@ export default {
     },
     selectTest(test) {
       this.selectedTest = test
+      this.initManualAbVarsEditor(test)
     },
     formatDate(dateStr, distributionType) {
       if (!dateStr) return 'N/A'
@@ -1038,6 +1079,82 @@ export default {
       return test.players_groups.some(g =>
         g.params && typeof g.params === 'object' && Object.keys(g.params).length > 0
       )
+    },
+    canEditManualAbVars(test) {
+      return Boolean(test?.players_groups?.length) && !this.hasAbVars(test)
+    },
+    hasManualAbVars(test) {
+      if (!test?.players_groups?.length) return false
+      const manualByGroup = this.extraSettings[test.abtest_key]?.manual_ab_vars
+      if (!manualByGroup || typeof manualByGroup !== 'object') return false
+      return test.players_groups.some(group => Object.prototype.hasOwnProperty.call(manualByGroup, String(group.players_group_id)))
+    },
+    hasDisplayAbVars(test) {
+      return this.hasAbVars(test) || this.hasManualAbVars(test)
+    },
+    getDisplayedGroupParams(test, group) {
+      if (group.params && typeof group.params === 'object') {
+        return group.params
+      }
+      if (this.hasAbVars(test)) {
+        return {}
+      }
+      const manualByGroup = this.extraSettings[test.abtest_key]?.manual_ab_vars
+      const manual = manualByGroup?.[String(group.players_group_id)]
+      if (manual && typeof manual === 'object' && !Array.isArray(manual)) {
+        return manual
+      }
+      return {}
+    },
+    initManualAbVarsEditor(test) {
+      this.manualAbVarsDraft = {}
+      this.manualAbVarsErrors = {}
+      this.manualAbVarsFormError = ''
+      if (!this.canEditManualAbVars(test)) return
+      const manualByGroup = this.extraSettings[test.abtest_key]?.manual_ab_vars || {}
+      for (const group of test.players_groups) {
+        const key = String(group.players_group_id)
+        const value = manualByGroup[key]
+        const normalized = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+        this.manualAbVarsDraft[key] = JSON.stringify(normalized, null, 2)
+      }
+    },
+    async saveManualAbVars() {
+      if (!this.selectedTest || !this.canEditManualAbVars(this.selectedTest)) return
+
+      const nextManualAbVars = {}
+      const validationErrors = {}
+
+      for (const group of this.selectedTest.players_groups) {
+        const key = String(group.players_group_id)
+        const raw = (this.manualAbVarsDraft[key] ?? '').trim()
+        const rawJson = raw === '' ? '{}' : raw
+
+        try {
+          const parsed = JSON.parse(rawJson)
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            validationErrors[key] = 'Нужен JSON-объект (например, {})'
+            continue
+          }
+          nextManualAbVars[key] = parsed
+        } catch (err) {
+          validationErrors[key] = 'Некорректный JSON'
+        }
+      }
+
+      this.manualAbVarsErrors = validationErrors
+      if (Object.keys(validationErrors).length > 0) {
+        this.manualAbVarsFormError = 'Исправьте ошибки JSON перед сохранением'
+        return
+      }
+
+      this.manualAbVarsFormError = ''
+      this.manualAbVarsSaving = true
+      const saved = await this.updateExtra(this.selectedTest.abtest_key, 'manual_ab_vars', nextManualAbVars)
+      this.manualAbVarsSaving = false
+      if (saved) {
+        this.initManualAbVarsEditor(this.selectedTest)
+      }
     },
     testGroupsDau(test) {
       const dau = this.dauData[test.abtest_key]
@@ -2006,6 +2123,76 @@ body {
 
 .group-desc {
   color: #64748b;
+}
+
+.manual-vars-block {
+  border-top: 1px solid #f1f5f9;
+  padding-top: 1rem;
+}
+
+.manual-vars-help {
+  margin-top: -0.1rem;
+  color: #64748b;
+  font-size: 0.82rem;
+}
+
+.manual-vars-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.8rem;
+}
+
+.manual-var-editor {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.65rem;
+}
+
+.manual-var-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #1e293b;
+  margin-bottom: 0.45rem;
+}
+
+.manual-var-input {
+  width: 100%;
+  min-height: 96px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  padding: 0.55rem;
+  resize: vertical;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.manual-var-input:focus {
+  outline: none;
+  border-color: #667eea;
+  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+}
+
+.manual-var-error {
+  margin-top: 0.35rem;
+  color: #dc2626;
+  font-size: 0.74rem;
+}
+
+.manual-vars-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.manual-vars-form-error {
+  margin-top: 0.45rem;
+  color: #dc2626;
+  font-size: 0.78rem;
 }
 
 .conflicts-block {
