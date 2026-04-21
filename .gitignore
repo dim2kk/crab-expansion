@@ -31,3 +31,8 @@ Thumbs.db
 .env.local
 
 data/
+
+# Local runtime files
+data/jwt.json
+scripts/api_response.json
+scripts/test_s3.py
