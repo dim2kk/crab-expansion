@@ -19,18 +19,6 @@
 
     <main class="main">
       <div class="container">
-        <!-- Статистика -->
-        <div class="stats-grid">
-          <div class="stat-card">
-            <div class="stat-value">{{ tests.length }}</div>
-            <div class="stat-label">Тестов с активным статусом</div>
-          </div>
-          <div class="stat-card" v-for="status in statusStats" :key="status.id">
-            <div class="stat-value" :style="{ color: status.textColor }">{{ status.count }}</div>
-            <div class="stat-label">{{ status.name }}</div>
-          </div>
-        </div>
-
         <!-- Переключатель видов -->
         <div class="view-switcher">
           <button 
