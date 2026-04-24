@@ -63,7 +63,7 @@
               Только непересекаемые
             </label>
           </div>
-          <div class="filter-group" v-if="selectedTestKeys.size > 0">
+          <div class="filter-group" v-if="(viewMode === 'tests' || viewMode === 'variables') && selectedTestKeys.size > 0">
             <button 
               class="btn-selection" 
               :class="{ active: showOnlySelected }"
@@ -72,6 +72,16 @@
               Только выбранные ({{ selectedTestKeys.size }})
             </button>
             <button class="btn-selection-clear" @click="clearSelection" title="Сбросить выбор">✕</button>
+          </div>
+          <div class="filter-group" v-if="viewMode === 'varToTests' && selectedAbVarValueKeys.size > 0">
+            <button 
+              class="btn-selection" 
+              :class="{ active: showOnlySelectedAbVars }"
+              @click="showOnlySelectedAbVars = !showOnlySelectedAbVars; syncUrlParams()"
+            >
+              Только выбранные ({{ selectedAbVarValueKeys.size }})
+            </button>
+            <button class="btn-selection-clear" @click="clearAbVarValueSelection" title="Сбросить выбор">✕</button>
           </div>
           <div class="filter-group filter-group-export" v-if="viewMode === 'tests'">
             <button class="btn btn-secondary btn-export" @click="exportCurrentViewToCsv" :disabled="filteredTests.length === 0">
@@ -97,7 +107,12 @@
             class="view-tab" 
             :class="{ active: viewMode === 'variables' }"
             @click="switchView('variables')"
-          >А/Б-переменные в тестах</button>
+          >Тесты -> переменные</button>
+          <button 
+            class="view-tab" 
+            :class="{ active: viewMode === 'varToTests' }"
+            @click="switchView('varToTests')"
+          >Переменные -> тесты</button>
         </div>
 
         <!-- Ошибка -->
@@ -112,7 +127,48 @@
           <p>Загрузка AB-тестов...</p>
         </div>
 
-        <!-- Таблица А/Б-переменных (заглушка) -->
+        <!-- Переменные -> тесты -->
+        <div v-else-if="viewMode === 'varToTests'" class="table-container">
+          <table class="tests-table">
+            <thead>
+              <tr>
+                <th class="select-col"></th>
+                <th>Значение переменной</th>
+                <th>Тест</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in displayedVarToTestsRows" :key="row.rowKey" class="test-row">
+                <td class="select-col">
+                  <input 
+                    type="checkbox" 
+                    :checked="selectedAbVarValueKeys.has(row.rowKey)"
+                    @change="toggleAbVarValueSelection(row.rowKey)"
+                    class="row-select-checkbox"
+                  />
+                </td>
+                <td><code class="ab-var-to-tests-val">{{ row.varName }} = {{ row.valueDisplay }}</code></td>
+                <td class="var-to-tests-test-col">
+                  <div
+                    v-for="u in row.usages"
+                    :key="u.testKey + '::' + u.groupName"
+                    class="var-to-tests-test-line clickable-cell"
+                    @click="selectTestByKey(u.testKey)"
+                  >
+                    <code>{{ u.testKey }} ({{ u.groupName }})</code>
+                  </div>
+                </td>
+              </tr>
+              <tr v-if="displayedVarToTestsRows.length === 0">
+                <td colspan="3" class="no-data">
+                  Нет данных для отображения
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Тесты -> переменные -->
         <div v-else-if="viewMode === 'variables'" class="table-container">
           <table class="tests-table">
             <thead>
@@ -580,6 +636,8 @@ export default {
       viewMode: 'tests',
       selectedTestKeys: new Set(),
       showOnlySelected: false,
+      selectedAbVarValueKeys: new Set(),
+      showOnlySelectedAbVars: false,
       pendingSelectedIds: null,
       exportColumns: {
         testName: true,
@@ -680,6 +738,65 @@ export default {
       }
       
       return result
+    },
+    varToTestsRows() {
+      const map = new Map()
+      for (const test of this.filteredTests) {
+        if (!this.hasDisplayAbVars(test) || !test.players_groups?.length) continue
+        for (const group of test.players_groups) {
+          const params = this.getDisplayedGroupParams(test, group)
+          if (!params || typeof params !== 'object') continue
+          for (const varName of Object.keys(params).sort((a, b) => a.localeCompare(b, 'ru'))) {
+            const rawVal = params[varName]
+            const valueDisplay = this.formatAbVarValueForDisplay(rawVal)
+            const rowKey = `${varName}\u0000${valueDisplay}`
+            if (!map.has(rowKey)) {
+              map.set(rowKey, {
+                rowKey,
+                varName,
+                valueDisplay,
+                usages: [],
+                usageSigs: new Set(),
+              })
+            }
+            const entry = map.get(rowKey)
+            const sig = `${test.abtest_key}\u0000${group.name}`
+            if (!entry.usageSigs.has(sig)) {
+              entry.usageSigs.add(sig)
+              entry.usages.push({
+                testKey: test.abtest_key,
+                groupName: group.name,
+              })
+            }
+          }
+        }
+      }
+      const rows = []
+      for (const entry of map.values()) {
+        entry.usages.sort((a, b) => {
+          const c1 = a.testKey.localeCompare(b.testKey, 'ru', { sensitivity: 'base' })
+          if (c1 !== 0) return c1
+          return a.groupName.localeCompare(b.groupName, 'ru', { sensitivity: 'base' })
+        })
+        rows.push({
+          rowKey: entry.rowKey,
+          varName: entry.varName,
+          valueDisplay: entry.valueDisplay,
+          usages: entry.usages,
+        })
+      }
+      rows.sort((a, b) => {
+        const c1 = a.varName.localeCompare(b.varName, 'ru', { sensitivity: 'base' })
+        if (c1 !== 0) return c1
+        return String(a.valueDisplay).localeCompare(String(b.valueDisplay), 'ru', { numeric: true })
+      })
+      return rows
+    },
+    displayedVarToTestsRows() {
+      if (this.showOnlySelectedAbVars && this.selectedAbVarValueKeys.size > 0) {
+        return this.varToTestsRows.filter(r => this.selectedAbVarValueKeys.has(r.rowKey))
+      }
+      return this.varToTestsRows
     },
     filteredTestGroupsDauTotal() {
       let sum = 0
@@ -832,6 +949,15 @@ export default {
     selectTest(test) {
       this.selectedTest = test
       this.initManualAbVarsEditor(test)
+    },
+    selectTestByKey(abtestKey) {
+      const test = this.tests.find(t => t.abtest_key === abtestKey)
+      if (test) this.selectTest(test)
+    },
+    formatAbVarValueForDisplay(val) {
+      if (val === null || val === undefined) return ''
+      if (typeof val === 'object') return JSON.stringify(val)
+      return String(val)
     },
     formatDate(dateStr, distributionType) {
       if (!dateStr) return 'N/A'
@@ -1266,6 +1392,23 @@ export default {
       this.showOnlySelected = false
       this.syncUrlParams()
     },
+    toggleAbVarValueSelection(rowKey) {
+      if (this.selectedAbVarValueKeys.has(rowKey)) {
+        this.selectedAbVarValueKeys.delete(rowKey)
+      } else {
+        this.selectedAbVarValueKeys.add(rowKey)
+      }
+      this.selectedAbVarValueKeys = new Set(this.selectedAbVarValueKeys)
+      if (this.selectedAbVarValueKeys.size === 0) {
+        this.showOnlySelectedAbVars = false
+      }
+      this.syncUrlParams()
+    },
+    clearAbVarValueSelection() {
+      this.selectedAbVarValueKeys = new Set()
+      this.showOnlySelectedAbVars = false
+      this.syncUrlParams()
+    },
     switchView(mode) {
       this.viewMode = mode
       this.syncUrlParams()
@@ -1274,6 +1417,8 @@ export default {
       const parts = []
       if (this.viewMode === 'variables') {
         parts.push('view=variables')
+      } else if (this.viewMode === 'varToTests') {
+        parts.push('view=varToTests')
       }
       if (this.selectedTestKeys.size > 0) {
         const ids = this.tests
@@ -1299,8 +1444,11 @@ export default {
   },
   mounted() {
     const params = new URLSearchParams(window.location.search)
-    if (params.get('view') === 'variables') {
+    const view = params.get('view')
+    if (view === 'variables') {
       this.viewMode = 'variables'
+    } else if (view === 'varToTests') {
+      this.viewMode = 'varToTests'
     }
     const selParam = params.get('sel')
     if (selParam) {
@@ -1720,6 +1868,19 @@ body {
 .ab-var-empty {
   padding-left: 0.75rem;
   color: #94a3b8;
+}
+
+.var-to-tests-test-col {
+  vertical-align: top;
+}
+
+.var-to-tests-test-line {
+  padding: 0.15em 0;
+  line-height: 1.45;
+}
+
+.var-to-tests-test-line + .var-to-tests-test-line {
+  margin-top: 0.25em;
 }
 
 /* View Switcher */
