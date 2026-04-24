@@ -31,71 +31,6 @@
           </div>
         </div>
 
-        <!-- Фильтры -->
-        <div class="filters">
-          <div class="filter-group filter-group-search">
-            <label>Поиск:</label>
-            <input 
-              v-model="searchQuery" 
-              type="text" 
-              placeholder="Введите ключ или название теста..."
-              class="search-input"
-            />
-          </div>
-          <div class="filter-group">
-            <label>Статус:</label>
-            <select v-model="selectedStatus" class="filter-select">
-              <option value="">Все статусы</option>
-              <option v-for="status in availableStatuses" :key="status.status_id" :value="status.status_id">
-                {{ status.name }}
-              </option>
-            </select>
-          </div>
-          <div class="filter-group">
-            <label class="checkbox-label">
-              <input type="checkbox" v-model="onlyRunning" />
-              Только запущенные тесты
-            </label>
-          </div>
-          <div class="filter-group">
-            <label class="checkbox-label">
-              <input type="checkbox" v-model="onlyNonCrossable" />
-              Только непересекаемые
-            </label>
-          </div>
-          <div class="filter-group" v-if="(viewMode === 'tests' || viewMode === 'variables') && selectedTestKeys.size > 0">
-            <button 
-              class="btn-selection" 
-              :class="{ active: showOnlySelected }"
-              @click="showOnlySelected = !showOnlySelected; syncUrlParams()"
-            >
-              Только выбранные ({{ selectedTestKeys.size }})
-            </button>
-            <button class="btn-selection-clear" @click="clearSelection" title="Сбросить выбор">✕</button>
-          </div>
-          <div class="filter-group" v-if="viewMode === 'varToTests' && selectedAbVarValueKeys.size > 0">
-            <button 
-              class="btn-selection" 
-              :class="{ active: showOnlySelectedAbVars }"
-              @click="showOnlySelectedAbVars = !showOnlySelectedAbVars; syncUrlParams()"
-            >
-              Только выбранные ({{ selectedAbVarValueKeys.size }})
-            </button>
-            <button class="btn-selection-clear" @click="clearAbVarValueSelection" title="Сбросить выбор">✕</button>
-          </div>
-          <div class="filter-group filter-group-export" v-if="viewMode === 'tests'">
-            <button class="btn btn-secondary btn-export" @click="exportCurrentViewToCsv" :disabled="filteredTests.length === 0">
-              ⬇ CSV
-            </button>
-            <span class="export-help has-tooltip">
-              ?
-              <span class="dau-tooltip summary-tooltip export-help-tooltip">
-                Выгрузка в CSV текущего отображения. Только столбиков у которых в заголовке проставлены галочки
-              </span>
-            </span>
-          </div>
-        </div>
-
         <!-- Переключатель видов -->
         <div class="view-switcher">
           <button 
@@ -126,178 +61,53 @@
           <div class="spinner"></div>
           <p>Загрузка AB-тестов...</p>
         </div>
-
-        <!-- Переменные -> тесты -->
-        <div v-else-if="viewMode === 'varToTests'" class="table-container">
-          <table class="tests-table">
-            <thead>
-              <tr>
-                <th class="select-col"></th>
-                <th>Значение переменной</th>
-                <th>Тест</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in displayedVarToTestsRows" :key="row.rowKey" class="test-row">
-                <td class="select-col">
-                  <input 
-                    type="checkbox" 
-                    :checked="selectedAbVarValueKeys.has(row.rowKey)"
-                    @change="toggleAbVarValueSelection(row.rowKey)"
-                    class="row-select-checkbox"
-                  />
-                </td>
-                <td><code class="ab-var-to-tests-val">{{ row.varName }} = {{ row.valueDisplay }}</code></td>
-                <td class="var-to-tests-test-col">
-                  <div
-                    v-for="u in row.usages"
-                    :key="u.testKey + '::' + u.groupName"
-                    class="var-to-tests-test-line clickable-cell"
-                    @click="selectTestByKey(u.testKey)"
-                  >
-                    <code>{{ u.testKey }} ({{ u.groupName }})</code>
-                  </div>
-                </td>
-              </tr>
-              <tr v-if="displayedVarToTestsRows.length === 0">
-                <td colspan="3" class="no-data">
-                  Нет данных для отображения
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <!-- Тесты -> переменные -->
-        <div v-else-if="viewMode === 'variables'" class="table-container">
-          <table class="tests-table">
-            <thead>
-              <tr>
-                <th class="select-col"></th>
-                <th @click="sortBy('abtest_key')" class="sortable">
-                  Тест
-                  <span v-if="sortField === 'abtest_key'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
-                </th>
-                <th>Статус</th>
-                <th>DAU</th>
-                <th>DAU тестовых групп</th>
-                <th>А/Б-переменные</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="test in filteredTests" :key="test.abtest_id" class="test-row">
-                <td class="select-col">
-                  <input 
-                    type="checkbox" 
-                    :checked="selectedTestKeys.has(test.abtest_key)"
-                    @change="toggleTestSelection(test.abtest_key)"
-                    class="row-select-checkbox"
-                  />
-                </td>
-                <td class="test-key-name clickable-cell" @click="selectTest(test)">
-                  <code>{{ test.abtest_key }}</code>
-                  <div class="test-name">{{ test.name }}</div>
-                </td>
-                <td>
-                  <div class="status-platforms">
-                    <span 
-                      class="status-badge" 
-                      :style="{ 
-                        backgroundColor: test.status?.background_color, 
-                        color: test.status?.text_color 
-                      }"
-                    >
-                      {{ test.status?.short_name || test.status?.name }}
-                    </span>
-                  </div>
-                </td>
-                <td class="dau-cell" :class="{ 'has-tooltip': dauData[test.abtest_key] }">
-                  <template v-if="dauData[test.abtest_key]">
-                    <div>{{ formatNumber(dauData[test.abtest_key].dau) }}</div>
-                    <div class="dau-date">{{ formatDauDate(dauData[test.abtest_key].date, true) }}</div>
-                    <div class="dau-tooltip">
-                      <svg 
-                        v-if="dauData[test.abtest_key].history?.length > 1"
-                        class="dau-sparkline"
-                        :viewBox="'0 0 120 32'"
-                        preserveAspectRatio="none"
-                      >
-                        <path :d="sparklinePath(dauData[test.abtest_key].history, 120, 32)" fill="none" stroke="rgba(102,126,234,0.5)" stroke-width="1.5"/>
-                        <path :d="sparklineArea(dauData[test.abtest_key].history, 120, 32)" fill="rgba(102,126,234,0.1)" stroke="none"/>
-                        <circle 
-                          :cx="sparklineLastPoint(dauData[test.abtest_key].history, 120, 32).x" 
-                          :cy="sparklineLastPoint(dauData[test.abtest_key].history, 120, 32).y" 
-                          r="2.5" 
-                          fill="#667eea"
-                        />
-                      </svg>
-                      <div class="dau-tooltip-header">Данные на {{ formatDauDate(dauData[test.abtest_key].date) }}</div>
-                      <div class="dau-tooltip-row dau-tooltip-total">
-                        <span>Всего в тесте:</span>
-                        <span>{{ formatNumber(dauData[test.abtest_key].dau) }}</span>
-                      </div>
-                      <div 
-                        v-for="(value, group) in dauData[test.abtest_key].groups" 
-                        :key="group" 
-                        class="dau-tooltip-row"
-                      >
-                        <span>{{ group }}:</span>
-                        <span>{{ formatNumber(value) }}</span>
-                      </div>
-                    </div>
-                  </template>
-                  <span v-else class="dau-na">N/A</span>
-                </td>
-                <td class="dau-cell">
-                  <template v-if="testGroupsDau(test) !== null">
-                    <div>{{ formatNumber(testGroupsDau(test)) }}</div>
-                  </template>
-                  <span v-else class="dau-na">N/A</span>
-                </td>
-                <td
-                  class="ab-vars-cell"
-                  :class="{ 'ab-vars-cell--manual': hasManualAbVars(test) }"
+        <template v-else>
+          <template v-if="viewMode === 'tests'">
+            <div class="filters">
+              <div class="filter-group filter-group-search">
+                <label>Поиск:</label>
+                <input
+                  v-model="searchQuery"
+                  type="text"
+                  placeholder="Введите ключ или название теста..."
+                  class="search-input"
+                />
+              </div>
+              <div class="filter-group">
+                <label class="checkbox-label">
+                  <input type="checkbox" v-model="onlyRunning" />
+                  Только запущенные тесты
+                </label>
+              </div>
+              <div class="filter-group">
+                <label class="checkbox-label">
+                  <input type="checkbox" v-model="onlyNonCrossable" />
+                  Только непересекаемые
+                </label>
+              </div>
+              <div class="filter-group" v-if="selectedTestKeys.size > 0">
+                <button
+                  class="btn-selection"
+                  :class="{ active: showOnlySelected }"
+                  @click="showOnlySelected = !showOnlySelected; syncUrlParams()"
                 >
-                  <template v-if="hasDisplayAbVars(test)">
-                    <span
-                      v-if="hasManualAbVars(test)"
-                      class="ab-vars-manual-badge"
-                      title="Переменные заданы вручную и хранятся локально"
-                    >edited manually</span>
-                    <div v-for="group in test.players_groups" :key="group.players_group_id" class="ab-var-group">
-                      <div class="ab-var-group-name">{{ group.name }}</div>
-                      <div v-if="Object.keys(getDisplayedGroupParams(test, group)).length > 0" class="ab-var-list">
-                        <div v-for="(val, key) in getDisplayedGroupParams(test, group)" :key="key" class="ab-var-item">
-                          <span class="ab-var-key">{{ key }}</span> = <span class="ab-var-val">{{ val }}</span>
-                        </div>
-                      </div>
-                      <div v-else class="ab-var-empty">—</div>
-                    </div>
-                  </template>
-                  <span v-else class="dau-na">N/A</span>
-                </td>
-              </tr>
-              <tr v-if="filteredTests.length === 0">
-                <td colspan="7" class="no-data">
-                  Нет данных для отображения
-                </td>
-              </tr>
-            </tbody>
-            <tfoot v-if="filteredTests.length > 0">
-              <tr class="summary-row">
-                <td colspan="4" class="summary-label">Итого</td>
-                <td class="dau-cell summary-value has-tooltip">
-                  {{ formatNumber(filteredTestGroupsDauTotal) }}
-                  <div class="dau-tooltip summary-tooltip">DAU только тех групп теста, которые не отмечены референтными (контрольными, с дефолтным функционалом). Не учитываются пересечения! Из-за этого DAU может дублироваться между тестами.</div>
-                </td>
-                <td colspan="2"></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-
-        <!-- Таблица тестов (основной вид) -->
-        <div v-else class="table-container">
+                  Только выбранные ({{ selectedTestKeys.size }})
+                </button>
+                <button class="btn-selection-clear" @click="clearSelection" title="Сбросить выбор">✕</button>
+              </div>
+              <div class="filter-group filter-group-export">
+                <button class="btn btn-secondary btn-export" @click="exportCurrentViewToCsv" :disabled="filteredTests.length === 0">
+                  ⬇ CSV
+                </button>
+                <span class="export-help has-tooltip">
+                  ?
+                  <span class="dau-tooltip summary-tooltip export-help-tooltip">
+                    Выгрузка в CSV текущего отображения. Только столбиков у которых в заголовке проставлены галочки
+                  </span>
+                </span>
+              </div>
+            </div>
+            <div class="table-container">
           <table class="tests-table">
             <thead>
               <tr>
@@ -465,8 +275,232 @@
               </tr>
             </tbody>
           </table>
-        </div>
-
+            </div>
+          </template>
+          <template v-else-if="viewMode === 'variables'">
+            <div class="filters">
+              <div class="filter-group filter-group-search">
+                <label>Поиск:</label>
+                <input
+                  v-model="searchQuery"
+                  type="text"
+                  placeholder="Введите ключ или название теста..."
+                  class="search-input"
+                />
+              </div>
+              <div class="filter-group">
+                <label class="checkbox-label">
+                  <input type="checkbox" v-model="onlyRunning" />
+                  Только запущенные тесты
+                </label>
+              </div>
+              <div class="filter-group">
+                <label class="checkbox-label">
+                  <input type="checkbox" v-model="onlyNonCrossable" />
+                  Только непересекаемые
+                </label>
+              </div>
+              <div class="filter-group" v-if="selectedTestKeys.size > 0">
+                <button
+                  class="btn-selection"
+                  :class="{ active: showOnlySelected }"
+                  @click="showOnlySelected = !showOnlySelected; syncUrlParams()"
+                >
+                  Только выбранные ({{ selectedTestKeys.size }})
+                </button>
+                <button class="btn-selection-clear" @click="clearSelection" title="Сбросить выбор">✕</button>
+              </div>
+            </div>
+            <div class="table-container">
+          <table class="tests-table">
+            <thead>
+              <tr>
+                <th class="select-col"></th>
+                <th @click="sortBy('abtest_key')" class="sortable">
+                  Тест
+                  <span v-if="sortField === 'abtest_key'">{{ sortDirection === 'asc' ? '↑' : '↓' }}</span>
+                </th>
+                <th>Статус</th>
+                <th>DAU</th>
+                <th>DAU тестовых групп</th>
+                <th>А/Б-переменные</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="test in filteredTests" :key="test.abtest_id" class="test-row">
+                <td class="select-col">
+                  <input 
+                    type="checkbox" 
+                    :checked="selectedTestKeys.has(test.abtest_key)"
+                    @change="toggleTestSelection(test.abtest_key)"
+                    class="row-select-checkbox"
+                  />
+                </td>
+                <td class="test-key-name clickable-cell" @click="selectTest(test)">
+                  <code>{{ test.abtest_key }}</code>
+                  <div class="test-name">{{ test.name }}</div>
+                </td>
+                <td>
+                  <div class="status-platforms">
+                    <span 
+                      class="status-badge" 
+                      :style="{ 
+                        backgroundColor: test.status?.background_color, 
+                        color: test.status?.text_color 
+                      }"
+                    >
+                      {{ test.status?.short_name || test.status?.name }}
+                    </span>
+                  </div>
+                </td>
+                <td class="dau-cell" :class="{ 'has-tooltip': dauData[test.abtest_key] }">
+                  <template v-if="dauData[test.abtest_key]">
+                    <div>{{ formatNumber(dauData[test.abtest_key].dau) }}</div>
+                    <div class="dau-date">{{ formatDauDate(dauData[test.abtest_key].date, true) }}</div>
+                    <div class="dau-tooltip">
+                      <svg 
+                        v-if="dauData[test.abtest_key].history?.length > 1"
+                        class="dau-sparkline"
+                        :viewBox="'0 0 120 32'"
+                        preserveAspectRatio="none"
+                      >
+                        <path :d="sparklinePath(dauData[test.abtest_key].history, 120, 32)" fill="none" stroke="rgba(102,126,234,0.5)" stroke-width="1.5"/>
+                        <path :d="sparklineArea(dauData[test.abtest_key].history, 120, 32)" fill="rgba(102,126,234,0.1)" stroke="none"/>
+                        <circle 
+                          :cx="sparklineLastPoint(dauData[test.abtest_key].history, 120, 32).x" 
+                          :cy="sparklineLastPoint(dauData[test.abtest_key].history, 120, 32).y" 
+                          r="2.5" 
+                          fill="#667eea"
+                        />
+                      </svg>
+                      <div class="dau-tooltip-header">Данные на {{ formatDauDate(dauData[test.abtest_key].date) }}</div>
+                      <div class="dau-tooltip-row dau-tooltip-total">
+                        <span>Всего в тесте:</span>
+                        <span>{{ formatNumber(dauData[test.abtest_key].dau) }}</span>
+                      </div>
+                      <div 
+                        v-for="(value, group) in dauData[test.abtest_key].groups" 
+                        :key="group" 
+                        class="dau-tooltip-row"
+                      >
+                        <span>{{ group }}:</span>
+                        <span>{{ formatNumber(value) }}</span>
+                      </div>
+                    </div>
+                  </template>
+                  <span v-else class="dau-na">N/A</span>
+                </td>
+                <td class="dau-cell">
+                  <template v-if="testGroupsDau(test) !== null">
+                    <div>{{ formatNumber(testGroupsDau(test)) }}</div>
+                  </template>
+                  <span v-else class="dau-na">N/A</span>
+                </td>
+                <td
+                  class="ab-vars-cell"
+                  :class="{ 'ab-vars-cell--manual': hasManualAbVars(test) }"
+                >
+                  <template v-if="hasDisplayAbVars(test)">
+                    <span
+                      v-if="hasManualAbVars(test)"
+                      class="ab-vars-manual-badge"
+                      title="Переменные заданы вручную и хранятся локально"
+                    >edited manually</span>
+                    <div v-for="group in test.players_groups" :key="group.players_group_id" class="ab-var-group">
+                      <div class="ab-var-group-name">{{ group.name }}</div>
+                      <div v-if="Object.keys(getDisplayedGroupParams(test, group)).length > 0" class="ab-var-list">
+                        <div v-for="(val, key) in getDisplayedGroupParams(test, group)" :key="key" class="ab-var-item">
+                          <span class="ab-var-key">{{ key }}</span> = <span class="ab-var-val">{{ val }}</span>
+                        </div>
+                      </div>
+                      <div v-else class="ab-var-empty">—</div>
+                    </div>
+                  </template>
+                  <span v-else class="dau-na">N/A</span>
+                </td>
+              </tr>
+              <tr v-if="filteredTests.length === 0">
+                <td colspan="7" class="no-data">
+                  Нет данных для отображения
+                </td>
+              </tr>
+            </tbody>
+            <tfoot v-if="filteredTests.length > 0">
+              <tr class="summary-row">
+                <td colspan="4" class="summary-label">Итого</td>
+                <td class="dau-cell summary-value has-tooltip">
+                  {{ formatNumber(filteredTestGroupsDauTotal) }}
+                  <div class="dau-tooltip summary-tooltip">DAU только тех групп теста, которые не отмечены референтными (контрольными, с дефолтным функционалом). Не учитываются пересечения! Из-за этого DAU может дублироваться между тестами.</div>
+                </td>
+                <td colspan="2"></td>
+              </tr>
+            </tfoot>
+          </table>
+            </div>
+          </template>
+          <template v-else>
+            <div class="filters">
+              <div class="filter-group filter-group-search">
+                <label>Поиск:</label>
+                <input
+                  v-model="searchVarToTestsQuery"
+                  type="text"
+                  placeholder="Имя А/Б-переменной..."
+                  class="search-input"
+                />
+              </div>
+              <div class="filter-group" v-if="selectedAbVarValueKeys.size > 0">
+                <button
+                  class="btn-selection"
+                  :class="{ active: showOnlySelectedAbVars }"
+                  @click="showOnlySelectedAbVars = !showOnlySelectedAbVars; syncUrlParams()"
+                >
+                  Только выбранные ({{ selectedAbVarValueKeys.size }})
+                </button>
+                <button class="btn-selection-clear" @click="clearAbVarValueSelection" title="Сбросить выбор">✕</button>
+              </div>
+            </div>
+            <div class="table-container">
+          <table class="tests-table">
+            <thead>
+              <tr>
+                <th class="select-col"></th>
+                <th>Значение переменной</th>
+                <th>Тест</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in displayedVarToTestsRows" :key="row.rowKey" class="test-row">
+                <td class="select-col">
+                  <input 
+                    type="checkbox" 
+                    :checked="selectedAbVarValueKeys.has(row.rowKey)"
+                    @change="toggleAbVarValueSelection(row.rowKey)"
+                    class="row-select-checkbox"
+                  />
+                </td>
+                <td><code class="ab-var-to-tests-val">{{ row.varName }} = {{ row.valueDisplay }}</code></td>
+                <td class="var-to-tests-test-col">
+                  <div
+                    v-for="u in row.usages"
+                    :key="u.testKey + '::' + u.groupName"
+                    class="var-to-tests-test-line clickable-cell"
+                    @click="selectTestByKey(u.testKey)"
+                  >
+                    <code>{{ u.testKey }} ({{ u.groupName }})</code>
+                  </div>
+                </td>
+              </tr>
+              <tr v-if="displayedVarToTestsRows.length === 0">
+                <td colspan="3" class="no-data">
+                  Нет данных для отображения
+                </td>
+              </tr>
+            </tbody>
+          </table>
+            </div>
+          </template>
+        </template>
         <!-- Модальное окно детальной информации -->
         <div v-if="selectedTest" class="modal-overlay" @click.self="selectedTest = null">
           <div class="modal">
@@ -614,6 +648,29 @@ function getStatusGroup(test) {
   return STATUS_GROUP[name] ?? 2
 }
 
+function sortTestsInPlace(result, sortField, sortDirection) {
+  if (sortField === 'smart') {
+    result.sort((a, b) => {
+      const groupA = getStatusGroup(a)
+      const groupB = getStatusGroup(b)
+      if (groupA !== groupB) return groupA - groupB
+      const dateA = a.start_at ? new Date(a.start_at).getTime() : 0
+      const dateB = b.start_at ? new Date(b.start_at).getTime() : 0
+      return dateB - dateA
+    })
+  } else {
+    result.sort((a, b) => {
+      let aVal = a[sortField] || ''
+      let bVal = b[sortField] || ''
+      if (typeof aVal === 'string') aVal = aVal.toLowerCase()
+      if (typeof bVal === 'string') bVal = bVal.toLowerCase()
+      if (aVal < bVal) return sortDirection === 'asc' ? -1 : 1
+      if (aVal > bVal) return sortDirection === 'asc' ? 1 : -1
+      return 0
+    })
+  }
+}
+
 export default {
   name: 'App',
   data() {
@@ -625,7 +682,7 @@ export default {
       refreshingToken: false,
       error: null,
       searchQuery: '',
-      selectedStatus: '',
+      searchVarToTestsQuery: '',
       onlyRunning: false,
       onlyNonCrossable: false,
       sortField: 'smart',
@@ -655,9 +712,6 @@ export default {
     }
   },
   computed: {
-    availableStatuses() {
-      return Object.values(this.statuses).sort((a, b) => a.weight - b.weight)
-    },
     statusStats() {
       const stats = {}
       this.tests.forEach(test => {
@@ -676,72 +730,42 @@ export default {
       })
       return Object.values(stats)
     },
+    sortedTestsUnfiltered() {
+      const result = [...this.tests]
+      sortTestsInPlace(result, this.sortField, this.sortDirection)
+      return result
+    },
     filteredTests() {
       let result = [...this.tests]
-      
-      // Поиск
+
       if (this.searchQuery) {
         const query = this.searchQuery.toLowerCase()
-        result = result.filter(test => 
+        result = result.filter(test =>
           test.abtest_key?.toLowerCase().includes(query) ||
           test.name?.toLowerCase().includes(query) ||
           test.desc?.toLowerCase().includes(query)
         )
       }
-      
-      // Фильтр «Только запущенные тесты» — скрываем Новый (1), Черновик (85), Подготовка (8)
+
       if (this.onlyRunning) {
         const hiddenStatusIds = new Set([1, 85, 8])
         result = result.filter(test => !hiddenStatusIds.has(test.status?.status_id))
       }
 
-      // Фильтр «Только непересекаемые» — скрываем тесты с галочкой «Можно пересекать»
       if (this.onlyNonCrossable) {
         result = result.filter(test => !this.extraSettings[test.abtest_key]?.crossable)
       }
 
-      // Фильтр по статусу
-      if (this.selectedStatus) {
-        result = result.filter(test => test.status?.status_id === parseInt(this.selectedStatus))
-      }
-
-      // Кастомная фильтрация — только выбранные тесты
       if (this.showOnlySelected && this.selectedTestKeys.size > 0) {
         result = result.filter(test => this.selectedTestKeys.has(test.abtest_key))
       }
-      
-      // Сортировка
-      if (this.sortField === 'smart') {
-        // Умная сортировка: по группе статуса, затем по дате старта внутри группы
-        result.sort((a, b) => {
-          const groupA = getStatusGroup(a)
-          const groupB = getStatusGroup(b)
-          if (groupA !== groupB) return groupA - groupB
 
-          // Внутри одной группы — по дате старта (новые сверху)
-          const dateA = a.start_at ? new Date(a.start_at).getTime() : 0
-          const dateB = b.start_at ? new Date(b.start_at).getTime() : 0
-          return dateB - dateA
-        })
-      } else {
-        result.sort((a, b) => {
-          let aVal = a[this.sortField] || ''
-          let bVal = b[this.sortField] || ''
-          
-          if (typeof aVal === 'string') aVal = aVal.toLowerCase()
-          if (typeof bVal === 'string') bVal = bVal.toLowerCase()
-          
-          if (aVal < bVal) return this.sortDirection === 'asc' ? -1 : 1
-          if (aVal > bVal) return this.sortDirection === 'asc' ? 1 : -1
-          return 0
-        })
-      }
-      
+      sortTestsInPlace(result, this.sortField, this.sortDirection)
       return result
     },
     varToTestsRows() {
       const map = new Map()
-      for (const test of this.filteredTests) {
+      for (const test of this.sortedTestsUnfiltered) {
         if (!this.hasDisplayAbVars(test) || !test.players_groups?.length) continue
         for (const group of test.players_groups) {
           const params = this.getDisplayedGroupParams(test, group)
@@ -792,11 +816,17 @@ export default {
       })
       return rows
     },
+    varToTestsRowsTextFiltered() {
+      const q = (this.searchVarToTestsQuery || '').toLowerCase().trim()
+      if (!q) return this.varToTestsRows
+      return this.varToTestsRows.filter(r => r.varName.toLowerCase().includes(q))
+    },
     displayedVarToTestsRows() {
+      let rows = this.varToTestsRowsTextFiltered
       if (this.showOnlySelectedAbVars && this.selectedAbVarValueKeys.size > 0) {
-        return this.varToTestsRows.filter(r => this.selectedAbVarValueKeys.has(r.rowKey))
+        rows = rows.filter(r => this.selectedAbVarValueKeys.has(r.rowKey))
       }
-      return this.varToTestsRows
+      return rows
     },
     filteredTestGroupsDauTotal() {
       let sum = 0
