@@ -53,6 +53,19 @@ ALERT_STALENESS_LIMITS: dict[str, timedelta] = {
 ALERT_CHECK_INTERVAL = timedelta(minutes=5)
 API_REFRESH_INTERVAL = timedelta(hours=1)
 
+# Совпадает с ALLOWED_STATUS_IDS в backend/main.py — тест ещё не в финальных статусах.
+ACTIVE_STATUS_IDS: frozenset[int] = frozenset({85, 1, 8, 11, 15, 52})
+
+# Алерты «скоро завершение» — имеет смысл только пока тест в активном статусе.
+SOON_END_ALERT_TYPES: frozenset[str] = frozenset(
+    {"end_24h_before", "end_6h_before", "end_1h_before"}
+)
+
+# Все уведомления, связанные с датой завершения (без строки про конфиг в тексте).
+END_RELATED_ALERT_TYPES: frozenset[str] = frozenset(
+    {"end_24h_before", "end_6h_before", "end_1h_before", "end_just_ended"}
+)
+
 
 # ─── JWT / Auth ────────────────────────────────────────────────────────────────
 
@@ -239,6 +252,14 @@ def _config_info_md(item: dict) -> str:
     return escape_md("конфиг ❌❌❌")
 
 
+def _status_is_active(item: dict) -> bool:
+    st = item.get("status")
+    if not isinstance(st, dict):
+        return False
+    sid = st.get("status_id")
+    return isinstance(sid, int) and sid in ACTIVE_STATUS_IDS
+
+
 def _build_alert_message(alert: dict, fresh_item: dict) -> str:
     key = fresh_item["abtest_key"]
     ref_field = alert.get("ref_field", "start_at")
@@ -250,8 +271,10 @@ def _build_alert_message(alert: dict, fresh_item: dict) -> str:
     except (ValueError, TypeError):
         msk_str = "???"
 
-    config_info = _config_info_md(fresh_item)
     link = f"https://crab.playrix.com/details/gs/{key}"
+    alert_type = alert["alert_type"]
+    include_config = alert_type not in END_RELATED_ALERT_TYPES
+    config_line = f"\n{_config_info_md(fresh_item)}" if include_config else ""
 
     headers = {
         "1h_before":      "⏰ Старт через ~1 час",
@@ -262,13 +285,13 @@ def _build_alert_message(alert: dict, fresh_item: dict) -> str:
         "end_1h_before":  "⏰ Завершение через ~1 час",
         "end_just_ended": "🏁 Тест должен был завершиться",
     }
-    header = headers.get(alert["alert_type"], "📋 Уведомление")
+    header = headers.get(alert_type, "📋 Уведомление")
 
     return (
         f"{escape_md(header)}\n\n"
         f"[{escape_md(key)}]({link})\n"
-        f"{escape_md(f'{msk_str} MSK')}\n"
-        f"{config_info}"
+        f"{escape_md(f'{msk_str} MSK')}"
+        f"{config_line}"
     )
 
 
@@ -324,6 +347,17 @@ async def _process_due_alerts(context: ContextTypes.DEFAULT_TYPE) -> None:
 
         if fresh_item.get("users_distribution_type") != "SERVER_DYNAMIC":
             logger.info("Тест %s больше не SERVER_DYNAMIC, пропускаем", key)
+            alert["notified"] = True
+            changed = True
+            continue
+
+        if alert_type in SOON_END_ALERT_TYPES and not _status_is_active(fresh_item):
+            st = fresh_item.get("status")
+            sid = st.get("status_id") if isinstance(st, dict) else None
+            logger.info(
+                "Тест %s не в активном статусе (status_id=%s), пропускаем алерт %s",
+                key, sid, alert_type,
+            )
             alert["notified"] = True
             changed = True
             continue
