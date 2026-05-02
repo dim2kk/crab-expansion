@@ -173,7 +173,15 @@
                   />
                 </td>
                 <td class="test-key-name clickable-cell" @click="selectTest(test)">
-                  <code>{{ test.abtest_key }}</code>
+                  <div class="test-key-row">
+                    <code>{{ test.abtest_key }}</code>
+                    <span
+                      class="copy-btn copy-btn-test-key"
+                      :class="{ 'copy-btn-test-key--flash': copiedAbtestKey === test.abtest_key }"
+                      title="Скопировать id теста"
+                      @click.stop="copyTestIdWithFeedback(test.abtest_key)"
+                    >&#x2398;</span>
+                  </div>
                   <div class="test-name">{{ test.name }}</div>
                 </td>
                 <td>
@@ -325,7 +333,15 @@
                   />
                 </td>
                 <td class="test-key-name clickable-cell" @click="selectTest(test)">
-                  <code>{{ test.abtest_key }}</code>
+                  <div class="test-key-row">
+                    <code>{{ test.abtest_key }}</code>
+                    <span
+                      class="copy-btn copy-btn-test-key"
+                      :class="{ 'copy-btn-test-key--flash': copiedAbtestKey === test.abtest_key }"
+                      title="Скопировать id теста"
+                      @click.stop="copyTestIdWithFeedback(test.abtest_key)"
+                    >&#x2398;</span>
+                  </div>
                   <div class="test-name">{{ test.name }}</div>
                 </td>
                 <td>
@@ -697,6 +713,8 @@ export default {
       manualAbVarsErrors: {},
       manualAbVarsFormError: '',
       manualAbVarsSaving: false,
+      copiedAbtestKey: null,
+      copiedFeedbackTimer: null,
     }
   },
   computed: {
@@ -1124,6 +1142,21 @@ export default {
         document.body.removeChild(textarea)
       }
     },
+    copyTestIdWithFeedback(abtestKey) {
+      this.copyToClipboard(abtestKey)
+      if (this.copiedFeedbackTimer) {
+        clearTimeout(this.copiedFeedbackTimer)
+        this.copiedFeedbackTimer = null
+      }
+      this.copiedAbtestKey = null
+      requestAnimationFrame(() => {
+        this.copiedAbtestKey = abtestKey
+        this.copiedFeedbackTimer = setTimeout(() => {
+          this.copiedAbtestKey = null
+          this.copiedFeedbackTimer = null
+        }, 2000)
+      })
+    },
     isExpired(test) {
       const endAt = test.end_at
       if (!endAt) return false
@@ -1459,6 +1492,9 @@ export default {
       this.selectedTestKeys = new Set(keys)
       this.pendingSelectedIds = null
     }
+  },
+  beforeUnmount() {
+    if (this.copiedFeedbackTimer) clearTimeout(this.copiedFeedbackTimer)
   },
   mounted() {
     const params = new URLSearchParams(window.location.search)
@@ -2096,12 +2132,58 @@ body {
   background: #ffe4e6;
 }
 
+.test-key-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  max-width: 100%;
+}
+
 .test-key-name code {
   background: #ede9fe;
   padding: 0.25rem 0.5rem;
   border-radius: 4px;
   font-size: 0.8rem;
   color: #5b21b6;
+}
+
+.test-key-name .copy-btn-test-key {
+  font-size: 1.8rem;
+  line-height: 1;
+  opacity: 0.92;
+  color: #64748b;
+  flex-shrink: 0;
+  transition: color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
+}
+
+.test-key-name .copy-btn-test-key:hover {
+  opacity: 1;
+  color: #334155;
+}
+
+.test-key-name .copy-btn-test-key--flash {
+  animation: copy-test-key-flash 2s ease-out forwards;
+}
+
+@keyframes copy-test-key-flash {
+  0% {
+    opacity: 1;
+    color: #059669;
+    transform: scale(1.14);
+    filter: drop-shadow(0 0 3px rgba(16, 185, 129, 0.55));
+  }
+  30% {
+    opacity: 1;
+    color: #10b981;
+    transform: scale(1.08);
+    filter: drop-shadow(0 0 2px rgba(16, 185, 129, 0.35));
+  }
+  100% {
+    opacity: 0.92;
+    color: #64748b;
+    transform: scale(1);
+    filter: none;
+  }
 }
 
 .test-key-name .test-name {
