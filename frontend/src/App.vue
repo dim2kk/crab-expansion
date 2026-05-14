@@ -181,6 +181,47 @@
                       title="Скопировать id теста"
                       @click.stop="copyTestIdWithFeedback(test.abtest_key)"
                     >&#x2398;</span>
+                    <a
+                      v-if="getAsanaLink(test)"
+                      :href="getAsanaLink(test)"
+                      class="asana-test-link"
+                      title="Открыть в Asana"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      @click.stop
+                    >
+                      <svg class="asana-test-link__icon" role="img" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="#F06A6A" d="M18.78 12.653c-2.882 0-5.22 2.336-5.22 5.22s2.338 5.22 5.22 5.22 5.22-2.34 5.22-5.22-2.336-5.22-5.22-5.22zm-13.56 0c-2.88 0-5.22 2.337-5.22 5.22s2.338 5.22 5.22 5.22 5.22-2.338 5.22-5.22-2.336-5.22-5.22-5.22zm12-6.525c0 2.883-2.337 5.22-5.22 5.22-2.882 0-5.22-2.337-5.22-5.22 0-2.88 2.338-5.22 5.22-5.22 2.883 0 5.22 2.34 5.22 5.22z"/></svg>
+                    </a>
+                    <a
+                      v-if="test.abtest_key"
+                      :href="crabDetailsUrl(test.abtest_key)"
+                      class="crab-test-link"
+                      title="Открыть в CRAB"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      @click.stop
+                    >
+                      <img
+                        class="crab-test-link__icon"
+                        src="https://crab.playrix.com/favicon.ico"
+                        width="18"
+                        height="18"
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    </a>
+                    <a
+                      v-if="getBriefLink(test)"
+                      :href="getBriefLink(test)"
+                      class="brief-test-link"
+                      title="Бриф теста"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      @click.stop
+                    >
+                      <svg class="brief-test-link__icon" width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="14 2 14 8 20 8"/><line stroke="currentColor" stroke-width="2" stroke-linecap="round" x1="16" x2="8" y1="13" y2="13"/><line stroke="currentColor" stroke-width="2" stroke-linecap="round" x1="16" x2="8" y1="17" y2="17"/><line stroke="currentColor" stroke-width="2" stroke-linecap="round" x1="10" x2="8" y1="9" y2="9"/></svg>
+                    </a>
                   </div>
                   <div class="test-name">{{ test.name }}</div>
                 </td>
@@ -341,6 +382,47 @@
                       title="Скопировать id теста"
                       @click.stop="copyTestIdWithFeedback(test.abtest_key)"
                     >&#x2398;</span>
+                    <a
+                      v-if="getAsanaLink(test)"
+                      :href="getAsanaLink(test)"
+                      class="asana-test-link"
+                      title="Открыть в Asana"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      @click.stop
+                    >
+                      <svg class="asana-test-link__icon" role="img" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path fill="#F06A6A" d="M18.78 12.653c-2.882 0-5.22 2.336-5.22 5.22s2.338 5.22 5.22 5.22 5.22-2.34 5.22-5.22-2.336-5.22-5.22-5.22zm-13.56 0c-2.88 0-5.22 2.337-5.22 5.22s2.338 5.22 5.22 5.22 5.22-2.338 5.22-5.22-2.336-5.22-5.22-5.22zm12-6.525c0 2.883-2.337 5.22-5.22 5.22-2.882 0-5.22-2.337-5.22-5.22 0-2.88 2.338-5.22 5.22-5.22 2.883 0 5.22 2.34 5.22 5.22z"/></svg>
+                    </a>
+                    <a
+                      v-if="test.abtest_key"
+                      :href="crabDetailsUrl(test.abtest_key)"
+                      class="crab-test-link"
+                      title="Открыть в CRAB"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      @click.stop
+                    >
+                      <img
+                        class="crab-test-link__icon"
+                        src="https://crab.playrix.com/favicon.ico"
+                        width="18"
+                        height="18"
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    </a>
+                    <a
+                      v-if="getBriefLink(test)"
+                      :href="getBriefLink(test)"
+                      class="brief-test-link"
+                      title="Бриф теста"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      @click.stop
+                    >
+                      <svg class="brief-test-link__icon" width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="14 2 14 8 20 8"/><line stroke="currentColor" stroke-width="2" stroke-linecap="round" x1="16" x2="8" y1="13" y2="13"/><line stroke="currentColor" stroke-width="2" stroke-linecap="round" x1="16" x2="8" y1="17" y2="17"/><line stroke="currentColor" stroke-width="2" stroke-linecap="round" x1="10" x2="8" y1="9" y2="9"/></svg>
+                    </a>
                   </div>
                   <div class="test-name">{{ test.name }}</div>
                 </td>
@@ -1156,6 +1238,40 @@ export default {
           this.copiedFeedbackTimer = null
         }, 2000)
       })
+    },
+    getAsanaLink(test) {
+      const raw = test?.asana_link
+      if (raw == null || typeof raw !== 'string') return ''
+      const trimmed = raw.trim()
+      if (!trimmed) return ''
+      try {
+        const u = new URL(trimmed)
+        if (u.protocol !== 'https:') return ''
+        const host = u.hostname.toLowerCase()
+        if (host !== 'asana.com' && !host.endsWith('.asana.com')) return ''
+        return trimmed
+      } catch {
+        return ''
+      }
+    },
+    getBriefLink(test) {
+      const raw = test?.brief_link
+      if (raw == null || typeof raw !== 'string') return ''
+      const trimmed = raw.trim()
+      if (!trimmed) return ''
+      try {
+        const u = new URL(trimmed)
+        if (u.protocol !== 'https:') return ''
+        if (!u.hostname) return ''
+        return trimmed
+      } catch {
+        return ''
+      }
+    },
+    crabDetailsUrl(abtestKey) {
+      const key = String(abtestKey ?? '').trim()
+      if (!key) return 'https://crab.playrix.com/'
+      return `https://crab.playrix.com/details/gs/${encodeURIComponent(key)}`
     },
     isExpired(test) {
       const endAt = test.end_at
@@ -2163,6 +2279,74 @@ body {
 
 .test-key-name .copy-btn-test-key--flash {
   animation: copy-test-key-flash 2s ease-out forwards;
+}
+
+.test-key-name .asana-test-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: 0.1rem;
+  line-height: 0;
+  opacity: 0.88;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.test-key-name .asana-test-link:hover {
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+.test-key-name .asana-test-link__icon {
+  display: block;
+  vertical-align: middle;
+}
+
+.test-key-name .crab-test-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: 0.1rem;
+  line-height: 0;
+  opacity: 0.88;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.test-key-name .crab-test-link:hover {
+  opacity: 1;
+  transform: scale(1.06);
+}
+
+.test-key-name .crab-test-link__icon {
+  display: block;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  border-radius: 3px;
+}
+
+.test-key-name .brief-test-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: 0.1rem;
+  line-height: 0;
+  color: #64748b;
+  opacity: 0.88;
+  transition: opacity 0.15s ease, transform 0.15s ease, color 0.15s ease;
+}
+
+.test-key-name .brief-test-link:hover {
+  opacity: 1;
+  color: #334155;
+  transform: scale(1.06);
+}
+
+.test-key-name .brief-test-link__icon {
+  display: block;
+  vertical-align: middle;
 }
 
 @keyframes copy-test-key-flash {
