@@ -683,9 +683,16 @@
                   <label>Не пересекать с тестами: <span v-if="conflictingTests.length" class="copy-btn" @click.stop="copyToClipboard(conflictingTests.map(t => t.key).join('\n'))" title="Скопировать все">&#x2398;</span></label>
                   <div v-if="conflictingTests.length" class="conflicts-list">
                     <div v-for="item in conflictingTests" :key="item.key" class="conflict-row">
-                      <span v-if="item.status === 'missing_in_config'" class="conflict-indicator missing" title="Рассчитано по датам, но не указано в конфиге теста">&#x26A0;</span>
-                      <span v-else-if="item.status === 'extra_in_config'" class="conflict-indicator extra" title="Указано в конфиге, но по датам пересечения нет">&#x2753;</span>
-                      <span v-else class="conflict-indicator ok">&#x2714;</span>
+                      <span
+                        class="conflict-indicator has-tooltip"
+                        :class="item.status"
+                      >
+                        <svg v-if="item.status === 'missing_in_config'" class="conflict-indicator__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+                        <svg v-else-if="item.status === 'crossable_in_bl'" class="conflict-indicator__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.75 9.75a2.25 2.25 0 0 1 4.5 0c0 1.125-.75 1.875-1.5 2.25-.75.375-1.5 1.125-1.5 2.25M12 17.25h.01"/></svg>
+                        <svg v-else-if="item.status === 'extra_in_config'" class="conflict-indicator__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-dasharray="3.5 3"/><path d="M9.75 9.75a2.25 2.25 0 0 1 4.5 0c0 1.125-.75 1.875-1.5 2.25-.75.375-1.5 1.125-1.5 2.25M12 17.25h.01"/></svg>
+                        <svg v-else class="conflict-indicator__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                        <span class="dau-tooltip conflict-tooltip" role="tooltip">{{ item.tooltip }}</span>
+                      </span>
                       <a 
                         :href="'https://crab.playrix.com/details/gs/' + item.key" 
                         target="_blank" 
@@ -963,18 +970,25 @@ export default {
       allKeys.forEach(key => {
         const inCalc = calculatedKeys.has(key)
         const inConfig = configKeys.has(key)
+        const isCrossable = !!this.extraSettings[key]?.crossable
         let status = 'ok'              // есть и там, и там
-        if (inCalc && !inConfig) {
+        if (inConfig && isCrossable) {
+          status = 'crossable_in_bl'   // в BL, но помечен как пересекаемый в дашборде
+        } else if (inCalc && !inConfig) {
           status = 'missing_in_config' // рассчитали, но не указан в конфиге
         } else if (!inCalc && inConfig) {
           status = 'extra_in_config'   // указан в конфиге, но по расчёту не нужен
         }
-        result.push({ key, status })
+        result.push({
+          key,
+          status,
+          tooltip: this.buildConflictTooltip(status, key, sel),
+        })
       })
 
       // Сортировка: сначала проблемные, потом ОК
       result.sort((a, b) => {
-        const order = { missing_in_config: 0, extra_in_config: 1, ok: 2 }
+        const order = { missing_in_config: 0, crossable_in_bl: 1, extra_in_config: 2, ok: 3 }
         return (order[a.status] ?? 9) - (order[b.status] ?? 9)
       })
 
@@ -982,6 +996,60 @@ export default {
     }
   },
   methods: {
+    buildConflictTooltip(status, key, sel) {
+      if (status === 'ok') {
+        return 'Указано в blacklist и совпадает с расчётом пересечения по датам набора'
+      }
+      if (status === 'missing_in_config') {
+        return 'По датам пересечение есть, но тест не указан в blacklist текущего теста — возможно, его нужно добавить в BL'
+      }
+      if (status === 'crossable_in_bl') {
+        return 'Тест отмечен в дашборде как «можно пересекать», но указан в blacklist — возможно, его нужно удалить из списка BL'
+      }
+      if (status === 'extra_in_config') {
+        return this.explainExtraInConfigTooltip(key, sel)
+      }
+      return ''
+    },
+    explainExtraInConfigTooltip(key, sel) {
+      const recruitStart = sel.recruit?.start_at ? new Date(sel.recruit.start_at).getTime() : null
+      const recruitEnd = sel.recruit?.end_at ? new Date(sel.recruit.end_at).getTime() : null
+
+      if (!recruitStart) {
+        return 'У текущего теста не указана дата начала набора — пересечения по датам не рассчитывались. Возможно, запись в blacklist лишняя'
+      }
+
+      const test = this.allTests.find(t => t.abtest_key === key)
+      if (!test) {
+        return 'Указано в blacklist, но тест не найден в данных — пересечение по датам проверить нельзя'
+      }
+
+      const otherRecruitStart = test.recruit?.start_at ? new Date(test.recruit.start_at).getTime() : null
+      const tStart = test.start_at ? new Date(test.start_at).getTime() : null
+      const tRealEnd = test.dynamic_config?.manually_stopped_at || test.end_at
+      const tEnd = tRealEnd ? new Date(tRealEnd).getTime() : null
+
+      if (!tStart) {
+        return 'У теста нет даты старта — пересечение по датам проверить нельзя. Возможно, запись в blacklist лишняя'
+      }
+
+      const otherRecruitBegin = otherRecruitStart ?? tStart
+      const aEnd = recruitEnd ?? Infinity
+
+      if (recruitEnd && otherRecruitBegin >= recruitEnd) {
+        return 'Набор в этот тест стартует после завершения набора в текущий тест. Возможно, его не должно быть в непересечении'
+      }
+
+      if (tEnd && tEnd <= recruitStart) {
+        return 'Тест завершается до начала набора в текущий тест. Возможно, его не должно быть в непересечении'
+      }
+
+      if (tStart >= aEnd) {
+        return 'Старт теста не раньше окончания набора в текущий тест (по полному периоду теста). Возможно, запись в blacklist лишняя'
+      }
+
+      return 'Указано в blacklist, но периоды набора/теста не пересекаются по расчёту. Возможно, запись лишняя'
+    },
     async fetchTests() {
       this.loading = true
       this.error = null
@@ -2759,6 +2827,7 @@ body {
 .conflicts-block {
   border-top: 1px solid #f1f5f9;
   padding-top: 1rem;
+  overflow: visible;
 }
 
 .conflicts-list {
@@ -2771,25 +2840,74 @@ body {
   display: flex;
   align-items: center;
   gap: 0.4rem;
+  position: relative;
+  z-index: 0;
+}
+
+.conflict-row:has(.conflict-indicator:hover) {
+  z-index: 10;
 }
 
 .conflict-indicator {
-  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   width: 1.2em;
-  text-align: center;
+  height: 1.2em;
+}
+
+.conflict-indicator.has-tooltip {
+  position: relative;
+  cursor: help;
+}
+
+.conflict-tooltip {
+  left: 0;
+  top: calc(100% + 6px);
+  bottom: auto;
+  transform: none;
+  white-space: normal;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 3rem));
+  line-height: 1.4;
+  text-align: left;
+  z-index: 200;
+}
+
+.conflict-tooltip::after {
+  top: 0;
+  left: 10px;
+  transform: translateY(-100%);
+  border: 5px solid transparent;
+  border-bottom-color: #1e293b;
+  border-top-color: transparent;
+}
+
+.conflict-indicator.has-tooltip:hover .conflict-tooltip {
+  display: block;
+}
+
+.conflict-indicator__icon {
+  width: 1.15em;
+  height: 1.15em;
+  display: block;
 }
 
 .conflict-indicator.ok {
   color: #059669;
 }
 
-.conflict-indicator.missing {
+.conflict-indicator.missing_in_config {
   color: #dc2626;
 }
 
-.conflict-indicator.extra {
+.conflict-indicator.extra_in_config {
   color: #d97706;
+}
+
+.conflict-indicator.crossable_in_bl {
+  color: #ca8a04;
 }
 
 .conflict-key {
