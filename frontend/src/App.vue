@@ -680,7 +680,15 @@
                   <div v-if="manualAbVarsFormError" class="manual-vars-form-error">{{ manualAbVarsFormError }}</div>
                 </div>
                 <div class="detail-item full-width conflicts-block">
-                  <label>Не пересекать с тестами: <span v-if="conflictingTests.length" class="copy-btn" @click.stop="copyToClipboard(conflictingTests.map(t => t.key).join('\n'))" title="Скопировать все">&#x2398;</span></label>
+                  <label class="conflicts-label">Не пересекать с тестами:
+                    <span
+                      v-if="conflictingTests.length"
+                      class="copy-btn copy-btn-test-key"
+                      :class="{ 'copy-btn-test-key--flash': copiedAbtestKey === '__conflicts_bl_all__' }"
+                      title="Скопировать все id"
+                      @click.stop="copyAllConflictKeys"
+                    >&#x2398;</span>
+                  </label>
                   <div v-if="conflictingTests.length" class="conflicts-list">
                     <div v-for="item in conflictingTests" :key="item.key" class="conflict-row">
                       <span
@@ -698,7 +706,12 @@
                         target="_blank" 
                         class="conflict-key"
                       >{{ item.key }}</a>
-                      <span class="copy-btn" @click.stop="copyToClipboard(item.key)" title="Скопировать">&#x2398;</span>
+                      <span
+                        class="copy-btn copy-btn-test-key"
+                        :class="{ 'copy-btn-test-key--flash': copiedAbtestKey === item.key }"
+                        title="Скопировать id теста"
+                        @click.stop="copyTestIdWithFeedback(item.key)"
+                      >&#x2398;</span>
                     </div>
                   </div>
                   <span v-else class="no-conflicts">Нет пересечений</span>
@@ -1292,20 +1305,25 @@ export default {
         document.body.removeChild(textarea)
       }
     },
-    copyTestIdWithFeedback(abtestKey) {
-      this.copyToClipboard(abtestKey)
+    copyTestIdWithFeedback(text, flashKey = text) {
+      this.copyToClipboard(text)
       if (this.copiedFeedbackTimer) {
         clearTimeout(this.copiedFeedbackTimer)
         this.copiedFeedbackTimer = null
       }
       this.copiedAbtestKey = null
       requestAnimationFrame(() => {
-        this.copiedAbtestKey = abtestKey
+        this.copiedAbtestKey = flashKey
         this.copiedFeedbackTimer = setTimeout(() => {
           this.copiedAbtestKey = null
           this.copiedFeedbackTimer = null
         }, 2000)
       })
+    },
+    copyAllConflictKeys() {
+      const text = this.conflictingTests.map(t => t.key).join('\n')
+      if (!text) return
+      this.copyTestIdWithFeedback(text, '__conflicts_bl_all__')
     },
     getAsanaLink(test) {
       const raw = test?.asana_link
@@ -2331,7 +2349,9 @@ body {
   color: #5b21b6;
 }
 
-.test-key-name .copy-btn-test-key {
+.test-key-name .copy-btn-test-key,
+.conflicts-label .copy-btn-test-key,
+.conflict-row .copy-btn-test-key {
   font-size: 1.8rem;
   line-height: 1;
   opacity: 0.92;
@@ -2340,12 +2360,16 @@ body {
   transition: color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
 }
 
-.test-key-name .copy-btn-test-key:hover {
+.test-key-name .copy-btn-test-key:hover,
+.conflicts-label .copy-btn-test-key:hover,
+.conflict-row .copy-btn-test-key:hover {
   opacity: 1;
   color: #334155;
 }
 
-.test-key-name .copy-btn-test-key--flash {
+.test-key-name .copy-btn-test-key--flash,
+.conflicts-label .copy-btn-test-key--flash,
+.conflict-row .copy-btn-test-key--flash {
   animation: copy-test-key-flash 2s ease-out forwards;
 }
 
@@ -2836,6 +2860,12 @@ body {
   gap: 0.3rem;
 }
 
+.conflicts-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 .conflict-row {
   display: flex;
   align-items: center;
@@ -2924,16 +2954,7 @@ body {
 
 .copy-btn {
   cursor: pointer;
-  font-size: 0.7rem;
-  color: #94a3b8;
-  opacity: 0.5;
-  transition: opacity 0.15s;
   user-select: none;
-}
-
-.copy-btn:hover {
-  opacity: 1;
-  color: #475569;
 }
 
 .no-conflicts {
