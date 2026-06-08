@@ -7,6 +7,9 @@
           <h1>CRAB Expansion</h1>
         </div>
         <div class="header-actions">
+          <button @click="openPlayersRegistryEditor" class="btn btn-secondary">
+            👤 Редактор реестра игроков
+          </button>
           <button @click="refreshToken" class="btn btn-secondary" :disabled="refreshingToken">
             {{ refreshingToken ? 'Обновление...' : '🔑 Обновить токен' }}
           </button>
@@ -724,6 +727,21 @@
                   </div>
                   <span v-else class="no-conflicts">Нет пересечений</span>
                 </div>
+                <div class="detail-item full-width prod-saves-block">
+                  <label>Сохранки, добавленные вручную на prod:</label>
+                  <div v-if="prodSavesLoading" class="prod-saves-muted">Загрузка...</div>
+                  <div v-else-if="prodSavesError" class="prod-saves-error">{{ prodSavesError }}</div>
+                  <div v-else-if="prodSaves.length" class="prod-saves-list">
+                    <div
+                      v-for="(item, index) in prodSaves"
+                      :key="`${item.game_id}-${item.created_at}-${index}`"
+                      class="prod-save-line"
+                    >
+                      {{ item.game_id }} - {{ item.name }} - {{ item.group }} - {{ formatProdSaveDate(item.created_at) }}
+                    </div>
+                  </div>
+                  <span v-else class="prod-saves-muted">Нет сохранок с известными именами</span>
+                </div>
               </div>
             </div>
           </div>
@@ -734,6 +752,52 @@
     <footer class="footer">
       <p>CRAB Expansion v1.0.0 | AB Tests Dashboard</p>
     </footer>
+
+    <div v-if="showPlayersRegistryModal" class="modal-overlay" @click.self="closePlayersRegistryEditor">
+      <div class="modal registry-modal">
+        <div class="modal-header">
+          <h2>Редактор реестра игроков</h2>
+          <button @click="closePlayersRegistryEditor" class="modal-close">✕</button>
+        </div>
+        <div class="modal-body">
+          <div v-if="playersRegistryLoading" class="registry-loading">Загрузка реестра...</div>
+          <div v-else-if="playersRegistryError" class="registry-error">{{ playersRegistryError }}</div>
+          <div v-else-if="playersRegistryItems.length === 0" class="registry-empty">
+            Реестр пуст. Записи появятся после добавления игроков в PROD через комментарии тестов.
+          </div>
+          <div v-else class="registry-list">
+            <div
+              v-for="item in playersRegistryItems"
+              :key="item.game_id"
+              class="registry-row"
+              :class="{ 'registry-row--unknown': item.name === 'unknown' }"
+            >
+              <code class="registry-game-id">{{ item.game_id }}</code>
+              <input
+                v-model="playersRegistryDraft[item.game_id]"
+                type="text"
+                class="registry-name-input"
+                :placeholder="item.name === 'unknown' ? 'unknown' : 'Имя игрока'"
+              />
+              <button
+                class="btn btn-secondary btn-sm"
+                :disabled="!isRegistryNameDirty(item.game_id) || registryRowSaving === item.game_id"
+                @click="saveRegistryName(item.game_id)"
+              >
+                {{ registryRowSaving === item.game_id ? '...' : 'Сохранить' }}
+              </button>
+              <button
+                class="btn btn-danger btn-sm"
+                :disabled="registryRowDeleting === item.game_id"
+                @click="deleteRegistryEntry(item.game_id)"
+              >
+                {{ registryRowDeleting === item.game_id ? '...' : 'Удалить' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -825,6 +889,16 @@ export default {
       manualAbVarsSaving: false,
       copiedAbtestKey: null,
       copiedFeedbackTimer: null,
+      prodSaves: [],
+      prodSavesLoading: false,
+      prodSavesError: null,
+      showPlayersRegistryModal: false,
+      playersRegistryItems: [],
+      playersRegistryDraft: {},
+      playersRegistryLoading: false,
+      playersRegistryError: null,
+      registryRowSaving: null,
+      registryRowDeleting: null,
     }
   },
   computed: {
@@ -1156,6 +1230,91 @@ export default {
     selectTest(test) {
       this.selectedTest = test
       this.initManualAbVarsEditor(test)
+      this.fetchProdSaves(test.abtest_key)
+    },
+    async fetchProdSaves(abtestKey) {
+      this.prodSaves = []
+      this.prodSavesLoading = true
+      this.prodSavesError = null
+      try {
+        const response = await axios.get(
+          `${API_BASE}/api/abtests/${encodeURIComponent(abtestKey)}/prod-saves`
+        )
+        this.prodSaves = response.data.items || []
+      } catch {
+        this.prodSavesError = 'Не удалось загрузить сохранки'
+      } finally {
+        this.prodSavesLoading = false
+      }
+    },
+    formatProdSaveDate(dateStr) {
+      return this.formatCsvDate(dateStr)
+    },
+    openPlayersRegistryEditor() {
+      this.showPlayersRegistryModal = true
+      this.loadPlayersRegistry()
+    },
+    closePlayersRegistryEditor() {
+      this.showPlayersRegistryModal = false
+      this.playersRegistryError = null
+    },
+    async loadPlayersRegistry() {
+      this.playersRegistryLoading = true
+      this.playersRegistryError = null
+      try {
+        const response = await axios.get(`${API_BASE}/api/players-registry`)
+        this.playersRegistryItems = response.data.items || []
+        this.playersRegistryDraft = Object.fromEntries(
+          this.playersRegistryItems.map(item => [item.game_id, item.name])
+        )
+      } catch {
+        this.playersRegistryError = 'Не удалось загрузить реестр игроков'
+        this.playersRegistryItems = []
+        this.playersRegistryDraft = {}
+      } finally {
+        this.playersRegistryLoading = false
+      }
+    },
+    isRegistryNameDirty(gameId) {
+      const item = this.playersRegistryItems.find(row => row.game_id === gameId)
+      if (!item) return false
+      const draft = (this.playersRegistryDraft[gameId] ?? '').trim()
+      return draft !== '' && draft !== item.name
+    },
+    async saveRegistryName(gameId) {
+      const name = (this.playersRegistryDraft[gameId] ?? '').trim()
+      if (!name) return
+      this.registryRowSaving = gameId
+      try {
+        await axios.put(
+          `${API_BASE}/api/players-registry/${encodeURIComponent(gameId)}`,
+          { name }
+        )
+        await this.loadPlayersRegistry()
+        if (this.selectedTest) {
+          this.fetchProdSaves(this.selectedTest.abtest_key)
+        }
+      } catch {
+        this.playersRegistryError = `Не удалось сохранить имя для ${gameId}`
+      } finally {
+        this.registryRowSaving = null
+      }
+    },
+    async deleteRegistryEntry(gameId) {
+      this.registryRowDeleting = gameId
+      try {
+        await axios.delete(
+          `${API_BASE}/api/players-registry/${encodeURIComponent(gameId)}`
+        )
+        await this.loadPlayersRegistry()
+        if (this.selectedTest) {
+          this.fetchProdSaves(this.selectedTest.abtest_key)
+        }
+      } catch {
+        this.playersRegistryError = `Не удалось удалить запись ${gameId}`
+      } finally {
+        this.registryRowDeleting = null
+      }
     },
     selectTestByKey(abtestKey) {
       const test = this.tests.find(t => t.abtest_key === abtestKey)
@@ -1826,6 +1985,21 @@ body {
 
 .btn-secondary:hover:not(:disabled) {
   background: #e2e8f0;
+}
+
+.btn-sm {
+  padding: 0.4rem 0.75rem;
+  font-size: 0.8rem;
+}
+
+.btn-danger {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #fee2e2;
 }
 
 /* Main */
@@ -2874,6 +3048,87 @@ body {
   border-top: 1px solid #f1f5f9;
   padding-top: 1rem;
   overflow: visible;
+}
+
+.prod-saves-block {
+  border-top: 1px solid #f1f5f9;
+  padding-top: 1rem;
+}
+
+.prod-saves-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.prod-save-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85rem;
+  color: #334155;
+}
+
+.prod-saves-muted {
+  color: #94a3b8;
+  font-size: 0.85rem;
+}
+
+.prod-saves-error {
+  color: #dc2626;
+  font-size: 0.85rem;
+}
+
+.registry-modal {
+  max-width: 960px;
+}
+
+.registry-loading,
+.registry-empty {
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+.registry-error {
+  color: #dc2626;
+  font-size: 0.9rem;
+}
+
+.registry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.registry-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(180px, 1.2fr) auto auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.registry-row--unknown {
+  opacity: 0.85;
+}
+
+.registry-game-id {
+  font-size: 0.8rem;
+  color: #334155;
+  word-break: break-all;
+}
+
+.registry-name-input {
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-size: 0.875rem;
+}
+
+.registry-name-input:focus {
+  outline: none;
+  border-color: #667eea;
+  box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.15);
 }
 
 .conflicts-list {

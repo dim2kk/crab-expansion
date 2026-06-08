@@ -34,5 +34,6 @@ data/
 
 # Local runtime files
 data/jwt.json
+!data/players_registry.csv
 scripts/api_response.json
 scripts/test_s3.py

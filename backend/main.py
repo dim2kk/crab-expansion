@@ -20,9 +20,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-logger = logging.getLogger(__name__)
+from prod_player_additions import get_named_prod_saves
+from players_registry import delete_player, list_registry_entries, update_player_name
 
-# Загружаем переменные окружения
+logger = logging.getLogger(__name__)
 # В Docker переменные приходят через env_file, локально из .env в корне
 load_dotenv(Path(__file__).parent.parent / ".env")
 
@@ -235,6 +236,70 @@ async def get_abtest_detail(abtest_id: int):
         
     except requests.RequestException as e:
         raise HTTPException(status_code=502, detail=f"Ошибка соединения: {str(e)}")
+
+
+def fetch_abtest_comments(abtest_key: str, token: str) -> requests.Response:
+    return requests.get(
+        f"{API_BASE_URL}/abtests/{abtest_key}/comments/",
+        headers={"X-Auth-Token": token},
+    )
+
+
+@app.get("/api/abtests/{abtest_key}/prod-saves")
+async def get_prod_saves(abtest_key: str):
+    """Сохранки, добавленные вручную на PROD (только с известными именами)."""
+    try:
+        token = load_token()
+        response = fetch_abtest_comments(abtest_key, token)
+
+        if response.status_code == 401:
+            refresh_token()
+            token = load_token()
+            response = fetch_abtest_comments(abtest_key, token)
+
+        if response.status_code != 200:
+            raise HTTPException(status_code=response.status_code, detail="Не удалось загрузить комментарии")
+
+        comments = response.json().get("data", {}).get("items", [])
+        return {"items": get_named_prod_saves(comments)}
+
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    except requests.RequestException as e:
+        raise HTTPException(status_code=502, detail=f"Ошибка соединения: {str(e)}")
+
+
+class PlayerRegistryUpdate(BaseModel):
+    name: str
+
+
+@app.get("/api/players-registry")
+async def get_players_registry():
+    """Список всех записей реестра игроков."""
+    return {"items": list_registry_entries()}
+
+
+@app.put("/api/players-registry/{game_id}")
+async def update_players_registry_entry(game_id: str, update: PlayerRegistryUpdate):
+    """Обновить имя игрока в реестре."""
+    name = update.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Имя не может быть пустым")
+    try:
+        update_player_name(game_id, name)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="game_id не найден в реестре")
+    return {"game_id": game_id, "name": name}
+
+
+@app.delete("/api/players-registry/{game_id}")
+async def delete_players_registry_entry(game_id: str):
+    """Удалить запись из реестра игроков."""
+    try:
+        delete_player(game_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="game_id не найден в реестре")
+    return {"status": "deleted", "game_id": game_id}
 
 
 def load_extra_settings() -> dict:
