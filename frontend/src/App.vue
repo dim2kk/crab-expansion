@@ -573,7 +573,15 @@
                     class="var-to-tests-test-line clickable-cell"
                     @click="selectTestByKey(u.testKey)"
                   >
-                    <code>{{ u.testKey }} ({{ u.groupName }})</code>
+                    <div class="var-to-tests-test-line-row">
+                      <code>{{ u.testKey }} ({{ u.groupName }})</code>
+                      <span
+                        class="copy-btn copy-btn-test-key"
+                        :class="{ 'copy-btn-test-key--flash': copiedAbtestKey === row.rowKey + '::' + u.testKey + '::' + u.groupName }"
+                        title="Скопировать id теста"
+                        @click.stop="copyTestIdWithFeedback(u.testKey, row.rowKey + '::' + u.testKey + '::' + u.groupName)"
+                      >&#x2398;</span>
+                    </div>
                   </div>
                 </td>
               </tr>
@@ -2135,6 +2143,17 @@ body {
   line-height: 1.45;
 }
 
+.var-to-tests-test-line-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.var-to-tests-test-line .copy-btn-test-key {
+  position: relative;
+  top: -2px;
+}
+
 .var-to-tests-test-line + .var-to-tests-test-line {
   margin-top: 0.25em;
 }
@@ -2351,7 +2370,8 @@ body {
 
 .test-key-name .copy-btn-test-key,
 .conflicts-label .copy-btn-test-key,
-.conflict-row .copy-btn-test-key {
+.conflict-row .copy-btn-test-key,
+.var-to-tests-test-line .copy-btn-test-key {
   font-size: 1.8rem;
   line-height: 1;
   opacity: 0.92;
@@ -2362,14 +2382,16 @@ body {
 
 .test-key-name .copy-btn-test-key:hover,
 .conflicts-label .copy-btn-test-key:hover,
-.conflict-row .copy-btn-test-key:hover {
+.conflict-row .copy-btn-test-key:hover,
+.var-to-tests-test-line .copy-btn-test-key:hover {
   opacity: 1;
   color: #334155;
 }
 
 .test-key-name .copy-btn-test-key--flash,
 .conflicts-label .copy-btn-test-key--flash,
-.conflict-row .copy-btn-test-key--flash {
+.conflict-row .copy-btn-test-key--flash,
+.var-to-tests-test-line .copy-btn-test-key--flash {
   animation: copy-test-key-flash 2s ease-out forwards;
 }
 
